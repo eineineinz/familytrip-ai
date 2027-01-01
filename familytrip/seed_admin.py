@@ -26,7 +26,7 @@ def normalize_username(raw_username: str) -> str:
     cleaned = (raw_username or "").strip().lower()
     if not USERNAME_PATTERN.match(cleaned):
         raise ValueError(
-            "Tên đăng nhập phải từ 3–32 ký tự, chỉ gồm chữ thường a-z, số 0-9 và dấu '_', '.', '-'."
+            "Tên đăng nhập phải từ 3-32 ký tự, chỉ gồm chữ thường a-z, số 0-9 và dấu '_', '.', '-'."
         )
     return cleaned
 
@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.reset_password:
         print(f"Đã đặt lại mật khẩu cho tài khoản quản trị '{user.username}' (id={user.id}).")
     else:
-        print(f"Tài khoản quản trị '{user.username}' (id={user.id}) đã tồn tại — giữ nguyên dữ liệu.")
+        print(f"Tài khoản quản trị '{user.username}' (id={user.id}) đã tồn tại - giữ nguyên dữ liệu.")
     return 0
 
 

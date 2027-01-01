@@ -68,7 +68,7 @@ export function renderAccountScreen(container, ctx) {
     el(
       "div",
       { className: "max-w-xl mx-auto space-y-4" },
-      el("h1", { className: "ft-h1", text: "Tài khoản cá nhân" }),
+      el("h1", { className: "ft-page-title", text: "Tài khoản cá nhân" }),
       el(
         "section",
         { className: "ft-panel p-4 flex items-center justify-between gap-3 flex-wrap" },
@@ -97,10 +97,35 @@ export function renderAccountScreen(container, ctx) {
               ctx.onLoggedOut();
             },
           },
-          icon("logOut", 15),
+          icon("logOut", 16),
           el("span", { text: "Đăng xuất" })
         )
       ),
+      user.role === "admin"
+        ? el(
+            "section",
+            { className: "ft-panel p-4 flex items-center justify-between gap-3 flex-wrap" },
+            el(
+              "div",
+              null,
+              el("h2", { className: "ft-h3", text: "Quản trị gia đình & Sao lưu" }),
+              el("p", {
+                className: "ft-muted m-0 mt-0.5",
+                text: "Quản lý tài khoản thành viên và tải bản sao lưu cơ sở dữ liệu (.db)",
+              })
+            ),
+            el(
+              "button",
+              {
+                type: "button",
+                className: "ft-btn ft-btn-subtle",
+                onClick: () => ctx.navigate("admin"),
+              },
+              icon("shield", 16),
+              el("span", { text: "Mở trang Quản trị" })
+            )
+          )
+        : null,
       el(
         "section",
         { className: "ft-panel" },
@@ -117,7 +142,7 @@ export async function renderAdminScreen(container, ctx) {
     el(
       "div",
       { className: "space-y-3" },
-      el("h1", { className: "ft-h1 mb-2", text: "Quản trị gia đình & Sao lưu" }),
+      el("h1", { className: "ft-page-title mb-2", text: "Quản trị gia đình & Sao lưu" }),
       el("div", { className: "ft-skeleton" })
     )
   );
@@ -189,7 +214,7 @@ export async function renderAdminScreen(container, ctx) {
     el(
       "form",
       {
-        className: "p-3.5 space-y-2.5",
+        className: "p-4 space-y-3",
         onSubmit: async (e) => {
           e.preventDefault();
           createErr.classList.add("hidden");
@@ -285,7 +310,7 @@ export async function renderAdminScreen(container, ctx) {
     el(
       "div",
       { className: "space-y-4" },
-      el("h1", { className: "ft-h1", text: "Quản trị gia đình & Sao lưu" }),
+      el("h1", { className: "ft-page-title", text: "Quản trị gia đình & Sao lưu" }),
       el(
         "div",
         { className: "ft-two-col ft-two-col-library" },

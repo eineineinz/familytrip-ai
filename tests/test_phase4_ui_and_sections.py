@@ -451,3 +451,105 @@ def test_self_register_with_only_username_and_password_and_login(phase4_env):
     )
     assert login_res.status_code == 200
     assert login_res.get_json()["user"]["username"] == "minh_tre"
+
+
+def test_zero_en_or_em_dashes_across_web_application():
+    """Enforce user rule: zero en-dash (\\u2013) or em-dash (\\u2014) anywhere in familytrip/."""
+    app_root = PROJECT_ROOT / "familytrip"
+    checked_exts = {".py", ".html", ".css", ".js", ".json", ".webmanifest"}
+    offenders = []
+    for path in sorted(app_root.rglob("*")):
+        if not path.is_file() or path.suffix not in checked_exts or path.name == "app.css":
+            continue
+        content = path.read_text(encoding="utf-8")
+        if "\u2013" in content or "\u2014" in content:
+            offenders.append(str(path.relative_to(PROJECT_ROOT)))
+    assert offenders == [], f"Found forbidden en/em dash in: {offenders}"
+
+
+def test_chronological_insert_time_slot_reorder_and_undo_restore(phase4_env):
+    """Verify timeline inserts sort by start_time, reorder swaps clock slots, and Undo restores source & sort_order."""
+    client = phase4_env["app"].test_client()
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "AdminPassword2027!"},
+            headers=ORIGIN,
+        ).status_code
+        == 200
+    )
+
+    create_res = client.post(
+        "/api/trips/generate",
+        json={
+            "destination": "Đà Lạt",
+            "start_date": "2027-03-10",
+            "days": 2,
+            "adults": 2,
+        },
+        headers=ORIGIN,
+    )
+    assert create_res.status_code == 201
+    trip_id = create_res.get_json()["trip_id"]
+
+    # Add 10:00 stop first, then 08:00 stop -> 08:00 must sort before 10:00 automatically
+    r1 = client.post(
+        f"/api/trips/{trip_id}/items",
+        json={
+            "item_section": "timeline",
+            "day_number": 1,
+            "start_time": "10:00",
+            "end_time": "11:30",
+            "place_name": "Vườn hoa thành phố",
+            "category": "tham_quan",
+        },
+        headers=ORIGIN,
+    )
+    assert r1.status_code == 201
+
+    r2 = client.post(
+        f"/api/trips/{trip_id}/items",
+        json={
+            "item_section": "timeline",
+            "day_number": 1,
+            "start_time": "08:00",
+            "end_time": "09:30",
+            "place_name": "Đồi chè Cầu Đất",
+            "category": "tham_quan",
+        },
+        headers=ORIGIN,
+    )
+    assert r2.status_code == 201
+    items = client.get(f"/api/trips/{trip_id}").get_json()["trip"]["items"]
+    assert [it["place_name"] for it in items] == ["Đồi chè Cầu Đất", "Vườn hoa thành phố"]
+
+    # Reorder second item ("Vườn hoa thành phố") up -> places swap positions AND clock slots remain chronological
+    second_id = items[1]["id"]
+    reorder_res = client.post(
+        f"/api/trip-items/{second_id}/reorder",
+        json={"direction": "up"},
+        headers=ORIGIN,
+    )
+    assert reorder_res.status_code == 200
+    reordered = client.get(f"/api/trips/{trip_id}").get_json()["trip"]["items"]
+    assert [it["place_name"] for it in reordered] == ["Vườn hoa thành phố", "Đồi chè Cầu Đất"]
+    assert reordered[0]["start_time"] == "08:00"
+    assert reordered[1]["start_time"] == "10:00"
+
+    # Simulate Undo restoration with explicit sort_order and source="web_search"
+    undo_res = client.post(
+        f"/api/trips/{trip_id}/items",
+        json={
+            "item_section": "food_list",
+            "day_number": 1,
+            "place_name": "Bánh ướt lòng gà Trang",
+            "category": "an_uong",
+            "source": "web_search",
+            "sort_order": 5,
+        },
+        headers=ORIGIN,
+    )
+    assert undo_res.status_code == 201
+    restored = undo_res.get_json()["item"]
+    assert restored["source"] == "web_search"
+    assert restored["sort_order"] == 5

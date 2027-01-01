@@ -1,4 +1,4 @@
-// Screen: 3-Step Create Trip Form (Tạo mới) — Back button, keeps data on errors, reuses last group
+// Screen: 3-Step Create Trip Form (Tạo mới) - Accessible Stepper, Progressive Disclosure, Draft Reset & Zero n/m Dash
 
 import { ApiError, apiGet, apiPost } from "./api.js";
 import { PACE_LABELS, TRANSPORT_LABELS, clearNode, el, icon } from "./dom.js";
@@ -9,7 +9,7 @@ const INTEREST_CHIPS = [
   "Thiên nhiên & đồi núi",
   "Check-in chụp ảnh",
   "Văn hóa - Lịch sử",
-  "Trong nhà / Tránh nắng mưa",
+  "Trong nhà / Tránh mưa",
   "Khu vui chơi trẻ em",
   "Dạo bộ nhẹ nhàng",
 ];
@@ -17,10 +17,12 @@ const INTEREST_CHIPS = [
 const PRIVACY_ACK_KEY = "familytrip_gemini_privacy_seen_v1";
 
 function defaultDraftState() {
-  const tomorrow = new Date(Date.now() + 86400000 * 7);
-  const iso = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(tomorrow);
+  const nextWeek = new Date(Date.now() + 86400000 * 7);
+  const iso = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(nextWeek);
   return {
     step: 1,
+    maxStepReached: 1,
+    showMoreStep1: false,
     destinationQuery: "",
     province: "",
     area: "",
@@ -55,6 +57,29 @@ function defaultDraftState() {
 
 let cachedDraft = null;
 
+function isDraftDirty(d) {
+  return Boolean(
+    d.step > 1 ||
+      d.destinationQuery ||
+      d.province ||
+      d.area ||
+      d.title ||
+      d.departure_from ||
+      d.transport ||
+      d.adults !== "" ||
+      d.children !== "" ||
+      d.elderly !== "" ||
+      d.allergies ||
+      d.food_to_avoid ||
+      d.budget_total !== "" ||
+      d.interests.length > 0 ||
+      d.lodging ||
+      d.must_visit ||
+      d.avoid_places ||
+      d.notes
+  );
+}
+
 export async function renderCreateTripScreen(container, ctx) {
   if (!cachedDraft) {
     cachedDraft = defaultDraftState();
@@ -82,32 +107,43 @@ export async function renderCreateTripScreen(container, ctx) {
   function renderCurrentStep(errorMsg = null, existingTripId = null) {
     clearNode(container);
     const d = cachedDraft;
+    if (d.step > d.maxStepReached) {
+      d.maxStepReached = d.step;
+    }
 
     const stepTitles = [
-      [1, "1. Đi đâu & Khi nào"],
-      [2, "2. Thành viên & Ăn uống"],
-      [3, "3. Sở thích & Ngân sách"],
+      [1, "1. Điểm đến"],
+      [2, "2. Thành viên"],
+      [3, "3. Sở thích"],
     ];
 
     const stepper = el(
-      "div",
-      { className: "ft-tabs-bar mb-4", role: "list", "aria-label": "Các bước tạo chuyến đi" },
-      stepTitles.map(([num, lbl]) =>
-        el(
-          "button",
-          {
-            type: "button",
-            className: `ft-chip flex-1 justify-center ${d.step === num ? "is-active" : ""}`,
-            onClick: () => {
-              if (num < d.step) {
-                d.step = num;
-                renderCurrentStep();
-              }
+      "ol",
+      { className: "ft-seg-bar mb-4", "aria-label": "Các bước tạo chuyến đi" },
+      stepTitles.map(([num, lbl]) => {
+        const isCurrent = d.step === num;
+        const canJump = num <= d.maxStepReached;
+        return el(
+          "li",
+          { className: "flex-1 flex min-w-0" },
+          el(
+            "button",
+            {
+              type: "button",
+              disabled: !canJump,
+              "aria-current": isCurrent ? "step" : null,
+              className: `ft-seg-btn w-full ${isCurrent ? "is-active" : ""}`,
+              onClick: () => {
+                if (canJump && num !== d.step) {
+                  d.step = num;
+                  renderCurrentStep();
+                }
+              },
             },
-          },
-          el("span", { text: lbl })
-        )
-      )
+            el("span", { text: lbl })
+          )
+        );
+      })
     );
 
     const errBanner = errorMsg
@@ -123,7 +159,7 @@ export async function renderCreateTripScreen(container, ctx) {
                   className: "ft-btn ft-btn-sm",
                   onClick: () => ctx.openTrip(existingTripId),
                 },
-                icon("calendar", 14),
+                icon("calendar", 16),
                 el("span", { text: "Mở chuyến đi đang tạo" })
               )
             : null
@@ -132,10 +168,16 @@ export async function renderCreateTripScreen(container, ctx) {
 
     let stepPanel = null;
     if (d.step === 1) {
-      stepPanel = buildStep1(d, ctx.provinces, () => {
-        d.step = 2;
-        renderCurrentStep();
-      }, (msg) => renderCurrentStep(msg));
+      stepPanel = buildStep1(
+        d,
+        ctx.provinces,
+        () => {
+          d.step = 2;
+          d.maxStepReached = Math.max(d.maxStepReached, 2);
+          renderCurrentStep();
+        },
+        (msg) => renderCurrentStep(msg)
+      );
     } else if (d.step === 2) {
       stepPanel = buildStep2(
         d,
@@ -146,6 +188,7 @@ export async function renderCreateTripScreen(container, ctx) {
         },
         () => {
           d.step = 3;
+          d.maxStepReached = Math.max(d.maxStepReached, 3);
           renderCurrentStep();
         },
         () => renderCurrentStep(),
@@ -170,12 +213,29 @@ export async function renderCreateTripScreen(container, ctx) {
         { className: "max-w-2xl mx-auto" },
         el(
           "div",
-          { className: "mb-3" },
-          el("h1", { className: "ft-h1", text: "Tạo chuyến đi mới" }),
-          el("p", {
-            className: "ft-muted m-0 mt-0.5",
-            text: "Dựng lịch trình khung giờ, tách riêng danh sách Ăn uống & Cà phê và chuẩn bị sẵn Địa điểm dự phòng",
-          })
+          { className: "flex items-start justify-between gap-3 mb-3 flex-wrap" },
+          el(
+            "div",
+            null,
+            el("h1", { className: "ft-page-title", text: "Tạo chuyến đi mới" }),
+            el("p", {
+              className: "ft-muted m-0 mt-1",
+              text: "Dựng lịch trình khung giờ, tách danh sách ăn uống/cà phê và địa điểm dự phòng",
+            })
+          ),
+          el(
+            "button",
+            {
+              type: "button",
+              className: "ft-btn ft-btn-sm",
+              onClick: () => {
+                cachedDraft = defaultDraftState();
+                renderCurrentStep();
+              },
+            },
+            icon("refresh", 16),
+            el("span", { text: "Làm mới" })
+          )
         ),
         stepper,
         errBanner,
@@ -191,27 +251,29 @@ function buildStep1(d, provinces, onNext, onError) {
   const destSearchInput = el("input", {
     type: "text",
     id: "s1-dest",
+    name: "destination_query",
     className: "ft-input",
     value: d.destinationQuery,
     maxLength: 120,
-    placeholder: "Gõ nhanh: Đà Lạt, Bảo Lộc, Vũng Tàu, Hội An, Phú Quốc…",
+    placeholder: "Ví dụ: Đà Lạt, Hội An, Phú Quốc…",
     autocomplete: "off",
   });
-  const suggestionBox = el("div", { className: "flex flex-wrap gap-1.5 mt-1.5" });
+  const suggestionBox = el("div", { className: "ft-filter-bar mt-2" });
 
   const provSelect = el(
     "select",
-    { id: "s1-prov", className: "ft-select", required: true },
-    el("option", { value: "", text: "-- Chọn tỉnh / thành phố (34 đơn vị) --" }),
+    { id: "s1-prov", name: "province", className: "ft-select", required: true },
+    el("option", { value: "", text: "-- Chọn tỉnh / thành --" }),
     provinces.map((p) => el("option", { value: p, selected: p === d.province, text: p }))
   );
   const areaInput = el("input", {
     type: "text",
     id: "s1-area",
+    name: "area",
     className: "ft-input",
     value: d.area,
     maxLength: 120,
-    placeholder: "Ví dụ: Đà Lạt, Bảo Lộc, Mũi Né…",
+    placeholder: "Đà Lạt, Bảo Lộc, Mũi Né…",
     autocomplete: "off",
   });
 
@@ -245,7 +307,7 @@ function buildStep1(d, provinces, onNext, onError) {
                   clearNode(suggestionBox);
                 },
               },
-              icon("mapPin", 13),
+              icon("mapPin", 16),
               el("span", { text: sug.label })
             )
           );
@@ -266,6 +328,7 @@ function buildStep1(d, provinces, onNext, onError) {
   const dateInput = el("input", {
     type: "date",
     id: "s1-date",
+    name: "start_date",
     className: "ft-input tabular-nums",
     value: d.start_date,
     required: true,
@@ -276,6 +339,9 @@ function buildStep1(d, provinces, onNext, onError) {
   const daysInput = el("input", {
     type: "number",
     id: "s1-days",
+    name: "days",
+    inputmode: "numeric",
+    autocomplete: "off",
     min: "1",
     max: "10",
     className: "ft-input tabular-nums",
@@ -288,10 +354,12 @@ function buildStep1(d, provinces, onNext, onError) {
   const titleInput = el("input", {
     type: "text",
     id: "s1-title",
+    name: "title",
+    autocomplete: "off",
     className: "ft-input",
     value: d.title,
     maxLength: 200,
-    placeholder: "Để trống để tự đặt tên theo điểm đến",
+    placeholder: "Tự đặt theo điểm đến nếu để trống…",
     onInput: (e) => {
       d.title = e.target.value;
     },
@@ -299,10 +367,12 @@ function buildStep1(d, provinces, onNext, onError) {
   const depFromInput = el("input", {
     type: "text",
     id: "s1-from",
+    name: "departure_from",
+    autocomplete: "off",
     className: "ft-input",
     value: d.departure_from,
     maxLength: 120,
-    placeholder: "Ví dụ: TP. Hồ Chí Minh / Hà Nội",
+    placeholder: "TP. Hồ Chí Minh, Hà Nội…",
     onInput: (e) => {
       d.departure_from = e.target.value;
     },
@@ -310,6 +380,7 @@ function buildStep1(d, provinces, onNext, onError) {
   const arrInput = el("input", {
     type: "time",
     id: "s1-arr",
+    name: "arrival_time",
     className: "ft-input tabular-nums",
     value: d.arrival_time,
     onChange: (e) => {
@@ -319,6 +390,7 @@ function buildStep1(d, provinces, onNext, onError) {
   const depInput = el("input", {
     type: "time",
     id: "s1-dep",
+    name: "departure_time",
     className: "ft-input tabular-nums",
     value: d.departure_time,
     onChange: (e) => {
@@ -329,6 +401,7 @@ function buildStep1(d, provinces, onNext, onError) {
     "select",
     {
       id: "s1-trans",
+      name: "transport",
       className: "ft-select",
       onChange: (e) => {
         d.transport = e.target.value;
@@ -340,10 +413,58 @@ function buildStep1(d, provinces, onNext, onError) {
     )
   );
 
+  const hasCustomLogistics =
+    d.showMoreStep1 ||
+    d.arrival_time !== "09:00" ||
+    d.departure_time !== "17:00" ||
+    Boolean(d.transport || d.departure_from || d.title);
+
+  const moreLogisticsBox = el(
+    "div",
+    { className: `${hasCustomLogistics ? "" : "hidden"} space-y-3 pt-3 border-t border-[var(--color-border-subtle)]` },
+    el(
+      "div",
+      { className: "grid grid-cols-2 sm:grid-cols-3 gap-3" },
+      el("div", null, el("label", { className: "ft-label", for: "s1-arr", text: "Giờ đến Ngày 1" }), arrInput),
+      el("div", null, el("label", { className: "ft-label", for: "s1-dep", text: "Giờ về Ngày cuối" }), depInput),
+      el("div", { className: "col-span-2 sm:col-span-1" }, el("label", { className: "ft-label", for: "s1-trans", text: "Phương tiện" }), transportSelect)
+    ),
+    el(
+      "div",
+      { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" },
+      el("div", null, el("label", { className: "ft-label", for: "s1-from", text: "Xuất phát từ" }), depFromInput),
+      el("div", null, el("label", { className: "ft-label", for: "s1-title", text: "Tên chuyến đi" }), titleInput)
+    )
+  );
+
+  const moreToggleLabel = el("span", {
+    text: hasCustomLogistics
+      ? "Thu gọn giờ đến/về & phương tiện"
+      : "Tùy chỉnh giờ đến/về, phương tiện & tên chuyến",
+  });
+  const moreToggleBtn = el(
+    "button",
+    {
+      type: "button",
+      className: "ft-btn ft-btn-sm",
+      "aria-expanded": hasCustomLogistics ? "true" : "false",
+      onClick: () => {
+        d.showMoreStep1 = moreLogisticsBox.classList.contains("hidden");
+        moreLogisticsBox.classList.toggle("hidden", !d.showMoreStep1);
+        moreToggleBtn.setAttribute("aria-expanded", d.showMoreStep1 ? "true" : "false");
+        moreToggleLabel.textContent = d.showMoreStep1
+          ? "Thu gọn giờ đến/về & phương tiện"
+          : "Tùy chỉnh giờ đến/về, phương tiện & tên chuyến";
+      },
+    },
+    icon("chevronDown", 16),
+    moreToggleLabel
+  );
+
   return el(
     "form",
     {
-      className: "ft-panel p-4 space-y-3",
+      className: "ft-panel p-4 space-y-4",
       onSubmit: (e) => {
         e.preventDefault();
         d.province = provSelect.value;
@@ -351,7 +472,7 @@ function buildStep1(d, provinces, onNext, onError) {
         d.start_date = dateInput.value;
         d.days = Number(daysInput.value);
         if (!d.province && !d.destinationQuery.trim()) {
-          onError("Vui lòng chọn Tỉnh/Thành phố hoặc gõ điểm đến ở Bước 1.");
+          onError("Vui lòng chọn Tỉnh / Thành phố hoặc gõ điểm đến ở Bước 1.");
           return;
         }
         if (!d.start_date) {
@@ -359,11 +480,11 @@ function buildStep1(d, provinces, onNext, onError) {
           return;
         }
         if (!Number.isInteger(d.days) || d.days < 1 || d.days > 10) {
-          onError("Số ngày đi phải nằm trong khoảng từ 1 đến 10 ngày.");
+          onError("Số ngày đi phải từ 1 đến 10 ngày.");
           return;
         }
         if (d.days === 1 && d.arrival_time >= d.departure_time) {
-          onError("Với chuyến đi 1 ngày, giờ đến phải sớm hơn giờ rời đi.");
+          onError("Với chuyến đi 1 ngày, giờ đến phải sớm hơn giờ về.");
           return;
         }
         onNext();
@@ -372,7 +493,7 @@ function buildStep1(d, provinces, onNext, onError) {
     el(
       "div",
       null,
-      el("label", { className: "ft-label", for: "s1-dest", text: "Tìm nhanh điểm đến (hỗ trợ tên thành phố & tỉnh cũ)" }),
+      el("label", { className: "ft-label", for: "s1-dest", text: "Tìm nhanh điểm đến (hỗ trợ tên thành phố và tỉnh cũ)" }),
       destSearchInput,
       suggestionBox
     ),
@@ -386,35 +507,23 @@ function buildStep1(d, provinces, onNext, onError) {
       "div",
       { className: "grid grid-cols-2 gap-3" },
       el("div", null, el("label", { className: "ft-label", for: "s1-date", text: "Ngày khởi hành *" }), dateInput),
-      el("div", null, el("label", { className: "ft-label", for: "s1-days", text: "Số ngày (1–10) *" }), daysInput)
+      el("div", null, el("label", { className: "ft-label", for: "s1-days", text: "Số ngày (1-10) *" }), daysInput)
     ),
-    el(
-      "div",
-      { className: "grid grid-cols-2 sm:grid-cols-3 gap-3" },
-      el("div", null, el("label", { className: "ft-label", for: "s1-arr", text: "Giờ đến Ngày 1" }), arrInput),
-      el("div", null, el("label", { className: "ft-label", for: "s1-dep", text: "Giờ về Ngày cuối" }), depInput),
-      el("div", { className: "col-span-2 sm:col-span-1" }, el("label", { className: "ft-label", for: "s1-trans", text: "Phương tiện" }), transportSelect)
-    ),
-    el(
-      "div",
-      { className: "grid grid-cols-1 sm:grid-cols-2 gap-3" },
-      el("div", null, el("label", { className: "ft-label", for: "s1-from", text: "Xuất phát từ (tùy chọn)" }), depFromInput),
-      el("div", null, el("label", { className: "ft-label", for: "s1-title", text: "Tên chuyến đi (tùy chọn)" }), titleInput)
-    ),
+    el("div", null, moreToggleBtn, moreLogisticsBox),
     el(
       "div",
       { className: "pt-2 flex justify-end" },
       el(
         "button",
         { type: "submit", className: "ft-btn ft-btn-primary" },
-        el("span", { text: "Tiếp tục: Thành viên & Ăn uống" })
+        el("span", { text: "Tiếp tục: Thành viên" })
       )
     )
   );
 }
 
 function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
-  const agesWrap = el("div", { className: "flex flex-wrap gap-2 mt-1.5" });
+  const agesWrap = el("div", { className: "flex flex-wrap gap-2 mt-2" });
 
   function syncAgeInputs() {
     clearNode(agesWrap);
@@ -427,7 +536,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
       agesWrap.appendChild(
         el(
           "label",
-          { className: "flex items-center gap-1.5 text-xs" },
+          { className: "flex items-center gap-2 text-xs" },
           el("span", { text: `Bé ${idx + 1} (tuổi):` }),
           el("input", {
             type: "number",
@@ -438,7 +547,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
             placeholder: "Tuổi…",
             "aria-label": `Tuổi bé ${idx + 1}`,
             className: "ft-input tabular-nums",
-            style: "width: 76px; min-height: 34px; padding: 4px 8px;",
+            style: "width: 76px; min-height: 36px; padding: 4px 8px;",
             value: ageVal === null || ageVal === undefined ? "" : ageVal,
             onInput: (e) => {
               const raw = e.target.value.trim();
@@ -460,7 +569,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     max: "30",
     className: "ft-input tabular-nums",
     value: d.adults,
-    placeholder: "Không bắt buộc…",
+    placeholder: "Mặc định: 2",
     onInput: (e) => {
       const raw = e.target.value.trim();
       d.adults = raw === "" ? "" : Number(raw);
@@ -476,7 +585,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     max: "20",
     className: "ft-input tabular-nums",
     value: d.children,
-    placeholder: "Không bắt buộc…",
+    placeholder: "Mặc định: 0",
     onInput: (e) => {
       const raw = e.target.value.trim();
       d.children = raw === "" ? "" : Math.max(0, Math.min(20, Number(raw) || 0));
@@ -493,7 +602,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     max: "20",
     className: "ft-input tabular-nums",
     value: d.elderly,
-    placeholder: "Không bắt buộc…",
+    placeholder: "Mặc định: 0",
     onInput: (e) => {
       const raw = e.target.value.trim();
       d.elderly = raw === "" ? "" : Math.max(0, Math.min(20, Number(raw) || 0));
@@ -505,7 +614,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
   const makeFlagCheck = (id, key, label) =>
     el(
       "label",
-      { className: "flex items-center gap-2 text-sm cursor-pointer", for: id },
+      { className: "flex items-center gap-2 text-sm cursor-pointer min-h-[36px]", for: id },
       el("input", {
         type: "checkbox",
         id,
@@ -521,10 +630,12 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
   const allergiesInput = el("input", {
     type: "text",
     id: "s2-allergies",
+    name: "allergies",
+    autocomplete: "off",
     className: "ft-input",
     value: d.allergies,
     maxLength: 300,
-    placeholder: "Ví dụ: Dị ứng tôm cua, đậu phộng (ràng buộc bắt buộc)",
+    placeholder: "Ví dụ: Dị ứng tôm cua, đậu phộng…",
     onInput: (e) => {
       d.allergies = e.target.value;
     },
@@ -532,10 +643,12 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
   const avoidFoodInput = el("input", {
     type: "text",
     id: "s2-avoid-food",
+    name: "food_to_avoid",
+    autocomplete: "off",
     className: "ft-input",
     value: d.food_to_avoid,
     maxLength: 300,
-    placeholder: "Ví dụ: Không ăn cay, kiêng đồ sống",
+    placeholder: "Ví dụ: Không ăn cay, kiêng đồ sống…",
     onInput: (e) => {
       d.food_to_avoid = e.target.value;
     },
@@ -544,13 +657,13 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
   return el(
     "form",
     {
-      className: "ft-panel p-4 space-y-3",
+      className: "ft-panel p-4 space-y-4",
       onSubmit: (e) => {
         e.preventDefault();
         const rawAdults = adultsInput.value.trim();
         d.adults = rawAdults === "" ? "" : Number(rawAdults);
         if (d.adults !== "" && (!Number.isInteger(d.adults) || d.adults < 1 || d.adults > 30)) {
-          onError("Số người lớn nếu nhập phải từ 1 đến 30 (hoặc để trống nếu không muốn chọn).");
+          onError("Số người lớn nếu nhập phải từ 1 đến 30 (hoặc để trống).");
           return;
         }
         onNext();
@@ -559,8 +672,8 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     lastGroupData
       ? el(
           "div",
-          { className: "ft-panel-subtle p-2.5 flex items-center justify-between gap-2 flex-wrap" },
-          el("span", { className: "text-xs", text: "Có thể điền nhanh thông tin thành viên & dị ứng từ chuyến đi gần nhất:" }),
+          { className: "pb-3 border-b border-[var(--color-border-subtle)] flex items-center justify-between gap-2 flex-wrap" },
+          el("span", { className: "ft-muted", text: "Điền nhanh thông tin thành viên và dị ứng từ chuyến gần nhất" }),
           el(
             "button",
             {
@@ -580,8 +693,8 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
                 onRefresh();
               },
             },
-            icon("refresh", 13),
-            el("span", { text: "Dùng lại đoàn từ chuyến trước" })
+            icon("refresh", 16),
+            el("span", { text: "Dùng lại đoàn chuyến trước" })
           )
         )
       : null,
@@ -595,7 +708,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     agesWrap,
     el(
       "div",
-      { className: "grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1" },
+      { className: "grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1" },
       makeFlagCheck("s2-mob", "limited_mobility", "Hạn chế đi bộ xa"),
       makeFlagCheck("s2-climb", "avoid_climbing", "Tránh leo dốc / bậc thang cao"),
       makeFlagCheck("s2-motion", "motion_sickness", "Có người dễ say xe"),
@@ -609,13 +722,13 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
       el(
         "button",
         { type: "button", className: "ft-btn", onClick: onBack },
-        icon("chevronLeft", 15),
+        icon("chevronLeft", 16),
         el("span", { text: "Quay lại" })
       ),
       el(
         "button",
         { type: "submit", className: "ft-btn ft-btn-primary" },
-        el("span", { text: "Tiếp tục: Sở thích & Ngân sách" })
+        el("span", { text: "Tiếp tục: Sở thích" })
       )
     )
   );
@@ -625,12 +738,14 @@ function buildStep3(d, onBack, onSubmit) {
   const budgetInput = el("input", {
     type: "number",
     id: "s3-budget",
+    name: "budget_total",
     inputmode: "numeric",
+    autocomplete: "off",
     min: "0",
     step: "100000",
     className: "ft-input tabular-nums",
     value: d.budget_total,
-    placeholder: "Ví dụ: 8000000 (để trống nếu không giới hạn)",
+    placeholder: "Ví dụ: 8000000…",
     onInput: (e) => {
       d.budget_total = e.target.value;
     },
@@ -640,18 +755,19 @@ function buildStep3(d, onBack, onSubmit) {
     "select",
     {
       id: "s3-pace",
+      name: "pace",
       className: "ft-select",
       onChange: (e) => {
         d.pace = e.target.value;
       },
     },
-    el("option", { value: "", selected: !d.pace, text: "-- Không chọn --" }),
+    el("option", { value: "", selected: !d.pace, text: "-- Mặc định: Vừa phải --" }),
     Object.entries(PACE_LABELS).map(([k, v]) =>
       el("option", { value: k, selected: d.pace === k, text: v })
     )
   );
 
-  const chipsWrap = el("div", { className: "flex flex-wrap gap-1.5" });
+  const chipsWrap = el("div", { className: "ft-filter-bar" });
   function renderChips() {
     clearNode(chipsWrap);
     for (const chipLabel of INTEREST_CHIPS) {
@@ -682,10 +798,12 @@ function buildStep3(d, onBack, onSubmit) {
   const lodgingInput = el("input", {
     type: "text",
     id: "s3-lodging",
+    name: "lodging",
+    autocomplete: "off",
     className: "ft-input",
     value: d.lodging,
     maxLength: 300,
-    placeholder: "Tên khách sạn/homestay hoặc khu vực dự định ở",
+    placeholder: "Tên khách sạn hoặc khu vực dự định ở…",
     onInput: (e) => {
       d.lodging = e.target.value;
     },
@@ -693,10 +811,12 @@ function buildStep3(d, onBack, onSubmit) {
   const mustInput = el("input", {
     type: "text",
     id: "s3-must",
+    name: "must_visit",
+    autocomplete: "off",
     className: "ft-input",
     value: d.must_visit,
     maxLength: 500,
-    placeholder: "Điểm nhất định muốn ghé (nếu có)",
+    placeholder: "Điểm nhất định muốn ghé…",
     onInput: (e) => {
       d.must_visit = e.target.value;
     },
@@ -704,10 +824,12 @@ function buildStep3(d, onBack, onSubmit) {
   const avoidInput = el("input", {
     type: "text",
     id: "s3-avoid",
+    name: "avoid_places",
+    autocomplete: "off",
     className: "ft-input",
     value: d.avoid_places,
     maxLength: 500,
-    placeholder: "Nơi không muốn đi (nếu có)",
+    placeholder: "Nơi muốn tránh…",
     onInput: (e) => {
       d.avoid_places = e.target.value;
     },
@@ -732,7 +854,7 @@ function buildStep3(d, onBack, onSubmit) {
         { className: "ft-alert flex items-center justify-between gap-3" },
         el("p", {
           className: "m-0 text-xs",
-          text: "Không ghi tên và SĐT lên đây.",
+          text: "Lưu ý Gemini miễn phí: ứng dụng không gửi tài khoản của bạn, vui lòng không ghi tên riêng hay SĐT vào ghi chú",
         }),
         el(
           "button",
@@ -752,14 +874,14 @@ function buildStep3(d, onBack, onSubmit) {
   const submitBtn = el(
     "button",
     { type: "submit", className: "ft-btn ft-btn-primary" },
-    icon("plus", 15),
+    icon("plus", 16),
     el("span", { text: "Tạo lịch trình & danh sách quán" })
   );
 
   return el(
     "form",
     {
-      className: "ft-panel p-4 space-y-3",
+      className: "ft-panel p-4 space-y-4",
       onSubmit: async (e) => {
         e.preventDefault();
         submitBtn.disabled = true;
@@ -792,7 +914,7 @@ function buildStep3(d, onBack, onSubmit) {
       el(
         "button",
         { type: "button", className: "ft-btn", onClick: onBack },
-        icon("chevronLeft", 15),
+        icon("chevronLeft", 16),
         el("span", { text: "Quay lại" })
       ),
       submitBtn
@@ -851,6 +973,6 @@ async function submitGenerate(d, ctx, onError) {
     ctx.openTrip(res.trip_id);
   } catch (err) {
     const exId = err instanceof ApiError && err.payload ? err.payload.existing_trip_id : null;
-    onError(err.message || "Không thể khởi tạo chuyến đi.", exId);
+    onError(err.message || "Không thể khởi tạo chuyến đi", exId);
   }
 }

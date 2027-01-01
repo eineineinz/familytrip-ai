@@ -851,7 +851,7 @@ def advance_trip_generation(
                 db.add(db_trip)
                 db.commit()
 
-            # Safe operational log: model/search_count/duration only — NEVER API keys or allergies.
+            # Safe operational log: model/search_count/duration only - NEVER API keys or allergies.
             logger.info(
                 "Trip %d stage=search completed: search_count=%d hits=%d duration_s=%.3f",
                 trip_id,

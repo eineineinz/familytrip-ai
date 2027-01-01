@@ -1,4 +1,4 @@
-// Main FamilyTrip AI Frontend Entry Point — Auth, Navigation Shell, Bottom Sheet & 5-Second Undo
+// Main FamilyTrip AI Frontend Entry Point - Auth, Hash Routing, Navigation Shell, Dialog Focus & 8s Undo
 
 import { apiGet, apiPost, onUnauthorized } from "./api.js";
 import { clearNode, el, icon } from "./dom.js";
@@ -15,34 +15,114 @@ const bottomNavEl = document.getElementById("app-bottom-nav");
 const mainEl = document.getElementById("app-main");
 const sheetDialog = document.getElementById("edit-sheet");
 const undoBar = document.getElementById("undo-bar");
+const toastBar = document.getElementById("toast-bar");
+
+const VALID_ROUTES = new Set(["trips", "trip-detail", "library", "create", "account", "admin"]);
 
 const appState = {
   user: null,
   provinces: [],
-  route: "trips", // "trips" | "trip-detail" | "library" | "create" | "account" | "admin"
+  route: "trips",
   activeTripId: null,
+  tripView: { activeDay: 1, mobileSection: "timeline" },
 };
 
+let suppressHashHandler = false;
 let undoTimerId = null;
+let undoPaused = false;
+let toastTimerId = null;
+let sheetReturnFocusEl = null;
+
+// --- URL HASH ROUTING (Back button, F5 reload & shareable in-session URLs) ---
+
+function parseHashRoute() {
+  const raw = (window.location.hash || "").replace(/^#/, "").trim();
+  if (!raw) {
+    return { route: "trips", tripId: null, activeDay: 1, mobileSection: "timeline" };
+  }
+  const [pathPart, queryPart = ""] = raw.split("?");
+  const params = new URLSearchParams(queryPart);
+
+  if (pathPart.startsWith("trip/")) {
+    const idNum = Number(pathPart.slice(5));
+    if (Number.isInteger(idNum) && idNum > 0) {
+      const dayNum = Math.max(1, Number(params.get("day")) || 1);
+      const sec = params.get("sec");
+      const validSec = sec === "food_list" || sec === "backup" ? sec : "timeline";
+      return { route: "trip-detail", tripId: idNum, activeDay: dayNum, mobileSection: validSec };
+    }
+  }
+
+  if (VALID_ROUTES.has(pathPart) && pathPart !== "trip-detail") {
+    return { route: pathPart, tripId: null, activeDay: 1, mobileSection: "timeline" };
+  }
+  return { route: "trips", tripId: null, activeDay: 1, mobileSection: "timeline" };
+}
+
+function buildHashString(route, tripId = null, tripView = null) {
+  if (route === "trip-detail" && tripId) {
+    const qs = new URLSearchParams();
+    if (tripView && tripView.activeDay > 1) qs.set("day", String(tripView.activeDay));
+    if (tripView && tripView.mobileSection && tripView.mobileSection !== "timeline") {
+      qs.set("sec", tripView.mobileSection);
+    }
+    const suffix = qs.toString();
+    return `#trip/${tripId}${suffix ? `?${suffix}` : ""}`;
+  }
+  return `#${route || "trips"}`;
+}
+
+function pushOrReplaceHash(hashStr, replace = false) {
+  if (window.location.hash === hashStr) return;
+  suppressHashHandler = true;
+  if (replace) {
+    window.history.replaceState(null, "", hashStr);
+  } else {
+    window.location.hash = hashStr;
+  }
+  setTimeout(() => {
+    suppressHashHandler = false;
+  }, 0);
+}
+
+window.addEventListener("hashchange", () => {
+  if (suppressHashHandler || !appState.user) return;
+  const parsed = parseHashRoute();
+  if (parsed.route === "admin" && appState.user.role !== "admin") {
+    pushOrReplaceHash("#trips", true);
+    appState.route = "trips";
+    appState.activeTripId = null;
+  } else {
+    appState.route = parsed.route;
+    appState.activeTripId = parsed.tripId;
+    appState.tripView = { activeDay: parsed.activeDay, mobileSection: parsed.mobileSection };
+  }
+  closeSheet();
+  renderNavigation();
+  renderActiveRoute();
+});
+
+// --- SEPARATE 8-SECOND PAUSABLE UNDO BAR & TOAST BAR ---
 
 function hideUndoBar() {
   if (undoTimerId) {
     clearInterval(undoTimerId);
     undoTimerId = null;
   }
+  undoPaused = false;
   undoBar.classList.add("hidden");
   clearNode(undoBar);
 }
 
 function showUndo(messageText, onUndoAsync) {
   hideUndoBar();
-  let remaining = 5;
-  const msgSpan = el("span", { text: `${messageText} (${remaining}s)` });
+  let remaining = 8;
+  const msgSpan = el("span", { className: "tabular-nums", text: `${messageText} (${remaining}s)` });
   const undoBtn = el(
     "button",
     {
       type: "button",
-      className: "ft-btn ft-btn-sm ft-btn-primary",
+      className: "ft-btn ft-btn-sm ft-btn-primary shrink-0",
       onClick: async () => {
         undoBtn.disabled = true;
         clearInterval(undoTimerId);
@@ -50,13 +130,13 @@ function showUndo(messageText, onUndoAsync) {
         try {
           await onUndoAsync();
         } catch (err) {
-          toastError(err.message || "Không thể hoàn tác.");
+          toastError(err.message || "Không thể hoàn tác");
         } finally {
           hideUndoBar();
         }
       },
     },
-    icon("refresh", 13),
+    icon("refresh", 16),
     el("span", { text: "Hoàn tác" })
   );
 
@@ -65,6 +145,7 @@ function showUndo(messageText, onUndoAsync) {
   undoBar.classList.remove("hidden");
 
   undoTimerId = setInterval(() => {
+    if (undoPaused) return;
     remaining -= 1;
     if (remaining <= 0) {
       hideUndoBar();
@@ -74,27 +155,71 @@ function showUndo(messageText, onUndoAsync) {
   }, 1000);
 }
 
-function toastError(message) {
-  hideUndoBar();
-  undoBar.appendChild(el("span", { text: message || "Đã xảy ra lỗi." }));
-  undoBar.appendChild(
+undoBar.addEventListener("mouseenter", () => {
+  undoPaused = true;
+});
+undoBar.addEventListener("mouseleave", () => {
+  undoPaused = false;
+});
+undoBar.addEventListener("focusin", () => {
+  undoPaused = true;
+});
+undoBar.addEventListener("focusout", () => {
+  undoPaused = false;
+});
+
+function hideToastBar() {
+  if (toastTimerId) {
+    clearTimeout(toastTimerId);
+    toastTimerId = null;
+  }
+  if (toastBar) {
+    toastBar.classList.add("hidden");
+    clearNode(toastBar);
+  }
+}
+
+function showToast(message, kind = "error") {
+  if (!toastBar) return;
+  hideToastBar();
+  toastBar.className = `ft-toast-bar ${kind === "ok" ? "ft-toast-ok" : "ft-toast-error"}`;
+  toastBar.appendChild(el("span", { text: message || "Đã cập nhật" }));
+  toastBar.appendChild(
     el(
       "button",
-      { type: "button", className: "ft-btn ft-btn-sm", onClick: hideUndoBar },
+      { type: "button", className: "ft-btn ft-btn-sm shrink-0", onClick: hideToastBar },
       el("span", { text: "Đóng" })
     )
   );
-  undoBar.classList.remove("hidden");
-  undoTimerId = setTimeout(hideUndoBar, 5000);
+  toastBar.classList.remove("hidden");
+  toastTimerId = setTimeout(hideToastBar, 4500);
 }
 
-function openSheet(titleText, contentNode) {
+function toastError(message) {
+  showToast(message || "Đã xảy ra lỗi", "error");
+}
+
+function toastOk(message) {
+  showToast(message || "Đã thực hiện", "ok");
+}
+
+// --- ACCESSIBLE DIALOG / BOTTOM SHEET WITH FOCUS RESTORATION ---
+
+function openSheet(titleText, contentNode, returnFocusTo = null) {
+  sheetReturnFocusEl =
+    returnFocusTo instanceof HTMLElement
+      ? returnFocusTo
+      : document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+
   clearNode(sheetDialog);
+  const headingEl = el("h2", { id: "edit-sheet-title", className: "ft-h2", tabIndex: -1, text: titleText });
   sheetDialog.appendChild(
     el(
       "div",
       { className: "ft-panel-header sticky top-0 bg-[var(--color-surface)] z-10" },
-      el("h2", { id: "edit-sheet-title", className: "ft-h2", text: titleText }),
+      headingEl,
       el(
         "button",
         { type: "button", className: "ft-btn ft-btn-sm", onClick: closeSheet },
@@ -106,6 +231,15 @@ function openSheet(titleText, contentNode) {
   if (!sheetDialog.open) {
     sheetDialog.showModal();
   }
+
+  requestAnimationFrame(() => {
+    const firstField = contentNode.querySelector("input:not([type='hidden']):not(:disabled), select:not(:disabled), textarea:not(:disabled)");
+    if (firstField instanceof HTMLElement) {
+      firstField.focus();
+    } else {
+      headingEl.focus();
+    }
+  });
 }
 
 function closeSheet() {
@@ -113,6 +247,13 @@ function closeSheet() {
     sheetDialog.close();
   }
   clearNode(sheetDialog);
+  if (sheetReturnFocusEl && document.body.contains(sheetReturnFocusEl)) {
+    const target = sheetReturnFocusEl;
+    sheetReturnFocusEl = null;
+    requestAnimationFrame(() => target.focus());
+  } else {
+    sheetReturnFocusEl = null;
+  }
 }
 
 sheetDialog.addEventListener("click", (e) => {
@@ -131,33 +272,49 @@ const ctx = {
   set provinces(val) {
     appState.provinces = val;
   },
-  navigate(route) {
-    appState.route = route;
+  navigate(route, { replaceHash = false } = {}) {
+    const targetRoute = route === "admin" && (!appState.user || appState.user.role !== "admin") ? "trips" : route;
+    appState.route = targetRoute;
     appState.activeTripId = null;
+    appState.tripView = { activeDay: 1, mobileSection: "timeline" };
+    pushOrReplaceHash(buildHashString(targetRoute), replaceHash);
     renderNavigation();
     renderActiveRoute();
     window.scrollTo({ top: 0, behavior: "instant" });
   },
-  openTrip(tripId) {
+  openTrip(tripId, viewPatch = {}) {
     appState.route = "trip-detail";
     appState.activeTripId = tripId;
+    appState.tripView = {
+      activeDay: viewPatch.activeDay || 1,
+      mobileSection: viewPatch.mobileSection || "timeline",
+    };
+    pushOrReplaceHash(buildHashString("trip-detail", tripId, appState.tripView));
     renderNavigation();
     renderActiveRoute();
     window.scrollTo({ top: 0, behavior: "instant" });
+  },
+  syncTripViewParams(viewPatch = {}) {
+    if (appState.route !== "trip-detail" || !appState.activeTripId) return;
+    appState.tripView = { ...appState.tripView, ...viewPatch };
+    pushOrReplaceHash(buildHashString("trip-detail", appState.activeTripId, appState.tripView), true);
   },
   onLoggedOut() {
     appState.user = null;
     closeSheet();
     hideUndoBar();
+    hideToastBar();
+    pushOrReplaceHash("#trips", true);
     showLoginScreen();
   },
   openSheet,
   closeSheet,
   showUndo,
   toastError,
+  toastOk,
 };
 
-function navItemsForUser(user) {
+function sidebarItemsForUser(user) {
   const items = [
     ["trips", "calendar", "Chuyến đi"],
     ["library", "mapPin", "Kho địa điểm"],
@@ -170,13 +327,27 @@ function navItemsForUser(user) {
   return items;
 }
 
+// Mobile bottom nav stays strictly at 4 core tabs so labels never wrap on narrow viewports;
+// Admin reaches "Quản trị" from inside "Tài khoản" on mobile.
+const MOBILE_NAV_ITEMS = [
+  ["trips", "calendar", "Chuyến đi"],
+  ["library", "mapPin", "Kho địa điểm"],
+  ["create", "plus", "Tạo mới"],
+  ["account", "user", "Tài khoản"],
+];
+
 function renderNavigation() {
   clearNode(sidebarEl);
   clearNode(bottomNavEl);
   if (!appState.user) return;
 
-  const currentNavKey = appState.route === "trip-detail" ? "trips" : appState.route;
-  const items = navItemsForUser(appState.user);
+  const currentDesktopKey = appState.route === "trip-detail" ? "trips" : appState.route;
+  const currentMobileKey =
+    appState.route === "trip-detail"
+      ? "trips"
+      : appState.route === "admin"
+      ? "account"
+      : appState.route;
 
   // Desktop Sidebar (>= 900px)
   const navGroup = el(
@@ -184,17 +355,17 @@ function renderNavigation() {
     { className: "space-y-1" },
     el(
       "div",
-      { className: "px-2.5 pb-3 mb-2 border-b border-[var(--color-border-subtle)]" },
+      { className: "px-3 pb-4 mb-3 border-b border-[var(--color-border-subtle)]" },
       el("div", { className: "font-medium text-base tracking-tight", text: "FamilyTrip AI" }),
       el("div", { className: "ft-muted", text: "Sổ tay lịch trình" })
     ),
-    items.map(([key, ic, label]) =>
+    sidebarItemsForUser(appState.user).map(([key, ic, label]) =>
       el(
         "button",
         {
           type: "button",
           className: "ft-side-btn",
-          "aria-current": currentNavKey === key ? "page" : null,
+          "aria-current": currentDesktopKey === key ? "page" : null,
           onClick: () => ctx.navigate(key),
         },
         icon(ic, 16),
@@ -208,7 +379,7 @@ function renderNavigation() {
     appState.user.display_name.toLowerCase() !== appState.user.username.toLowerCase();
   const userFooter = el(
     "div",
-    { className: "pt-3 border-t border-[var(--color-border-subtle)] px-2 text-xs text-[var(--color-ink-muted)]" },
+    { className: "pt-3 border-t border-[var(--color-border-subtle)] px-3 text-xs text-[var(--color-ink-muted)]" },
     el("div", {
       className: "text-[var(--color-ink-primary)]",
       text: hasSeparateDisplay ? appState.user.display_name : `@${appState.user.username}`,
@@ -219,15 +390,15 @@ function renderNavigation() {
   sidebarEl.appendChild(navGroup);
   sidebarEl.appendChild(userFooter);
 
-  // Mobile Fixed Bottom Navigation (< 900px)
-  for (const [key, ic, label] of items) {
+  // Mobile Fixed 4-Tab Bottom Navigation (< 900px)
+  for (const [key, ic, label] of MOBILE_NAV_ITEMS) {
     bottomNavEl.appendChild(
       el(
         "button",
         {
           type: "button",
           className: "ft-bottom-btn",
-          "aria-current": currentNavKey === key ? "page" : null,
+          "aria-current": currentMobileKey === key ? "page" : null,
           onClick: () => ctx.navigate(key),
         },
         icon(ic, 18),
@@ -240,7 +411,7 @@ function renderNavigation() {
 function renderActiveRoute() {
   if (!appState.user) return;
   if (appState.route === "trip-detail" && appState.activeTripId) {
-    renderTripDetail(mainEl, appState.activeTripId, ctx);
+    renderTripDetail(mainEl, appState.activeTripId, ctx, appState.tripView);
   } else if (appState.route === "library") {
     renderLibraryScreen(mainEl, ctx);
   } else if (appState.route === "create") {
@@ -252,6 +423,77 @@ function renderActiveRoute() {
   } else {
     renderTripsHome(mainEl, ctx);
   }
+}
+
+function buildLoginProductPreview() {
+  const sampleRow = (isSlot, timeText, titleText, metaText) =>
+    el(
+      "div",
+      { className: `${isSlot ? "ft-row-slot" : "ft-row"} flex items-start gap-3` },
+      el("div", { className: "ft-rail" }, el("span", { className: isSlot ? "ft-rail-dot-slot" : "ft-rail-dot" })),
+      el(
+        "div",
+        { className: "min-w-0 flex-1 space-y-0.5" },
+        el(
+          "div",
+          { className: "flex items-baseline justify-between gap-2 flex-wrap" },
+          el(
+            "div",
+            { className: "flex items-baseline gap-2" },
+            el("span", { className: "text-xs tabular-nums text-[var(--color-accent)]", text: timeText }),
+            el("span", { className: "font-medium", text: titleText })
+          ),
+          isSlot ? el("span", { className: "ft-badge", text: "Khung giờ mở" }) : null
+        ),
+        el("p", { className: "ft-muted m-0", text: metaText })
+      )
+    );
+
+  return el(
+    "aside",
+    { className: "ft-auth-preview space-y-4", "aria-label": "Minh họa cấu trúc sổ tay 3 bảng" },
+    el(
+      "div",
+      { className: "space-y-1" },
+      el("h2", { className: "ft-h1", text: "Sổ tay lịch trình tách riêng quán ăn và điểm dự phòng" }),
+      el("p", {
+        className: "ft-muted m-0",
+        text: "Giữ khung giờ tham quan rõ ràng, tách danh sách ăn uống/cà phê để chọn linh hoạt theo hứng và xoay nhanh sang điểm dự phòng khi gặp mưa.",
+      })
+    ),
+    el(
+      "div",
+      { className: "ft-panel" },
+      el(
+        "div",
+        { className: "ft-panel-header" },
+        el("span", { className: "ft-h3", text: "Đà Lạt 3N2Đ · Ngày 1" }),
+        el("span", { className: "ft-muted tabular-nums", text: "Chi phí khung lịch: 1.760.000\u00A0đ" })
+      ),
+      sampleRow(false, "09:00 - 11:00", "Vườn hoa thành phố Đà Lạt", "2 Trần Nhân Tông · 500.000\u00A0đ · Kho gia đình"),
+      sampleRow(true, "11:30 - 13:00", "Khung giờ ăn trưa", "Chọn linh hoạt 1 quán từ bảng Ăn uống & Cà phê"),
+      sampleRow(false, "16:30 - 18:00", "Ga Đà Lạt cổ", "1 Quang Trung · 250.000\u00A0đ · Kho gia đình")
+    ),
+    el(
+      "div",
+      { className: "grid grid-cols-2 gap-3" },
+      el(
+        "div",
+        { className: "ft-panel p-3 space-y-1" },
+        el("div", { className: "text-xs text-[var(--color-accent)]", text: "Ăn uống & Cà phê (4 quán)" }),
+        el("div", { className: "text-sm line-through text-[var(--color-ink-muted)]", text: "Bánh căn Nhà Chung" }),
+        el("div", { className: "text-sm", text: "Nhà hàng chay Hoa Sen" }),
+        el("div", { className: "text-sm", text: "Tiệm cà phê Túi Mơ To" })
+      ),
+      el(
+        "div",
+        { className: "ft-panel p-3 space-y-1" },
+        el("div", { className: "text-xs text-[var(--color-ink-muted)]", text: "Địa điểm dự phòng (2 điểm)" }),
+        el("div", { className: "text-sm", text: "Bảo tàng Lâm Đồng" }),
+        el("div", { className: "ft-muted", text: "Trong nhà · Thay thế khi mưa" })
+      )
+    )
+  );
 }
 
 function showLoginScreen(initialMode = "login") {
@@ -292,8 +534,10 @@ function showLoginScreen(initialMode = "login") {
     "button",
     {
       type: "button",
+      id: "tab-auth-login",
       role: "tab",
-      className: "ft-chip flex-1 justify-center",
+      "aria-controls": "panel-auth-form",
+      className: "ft-seg-btn",
       onClick: () => applyMode("login"),
     },
     el("span", { text: "Đăng nhập" })
@@ -302,11 +546,69 @@ function showLoginScreen(initialMode = "login") {
     "button",
     {
       type: "button",
+      id: "tab-auth-register",
       role: "tab",
-      className: "ft-chip flex-1 justify-center",
+      "aria-controls": "panel-auth-form",
+      className: "ft-seg-btn",
       onClick: () => applyMode("register"),
     },
     el("span", { text: "Đăng ký" })
+  );
+
+  const tabBar = el(
+    "div",
+    {
+      className: "ft-seg-bar",
+      role: "tablist",
+      "aria-label": "Chọn đăng nhập hoặc đăng ký",
+      onKeydown: (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          const next = mode === "login" ? "register" : "login";
+          applyMode(next);
+          (next === "login" ? tabLogin : tabRegister).focus();
+        }
+      },
+    },
+    tabLogin,
+    tabRegister
+  );
+
+  const authForm = el(
+    "form",
+    {
+      id: "panel-auth-form",
+      role: "tabpanel",
+      className: "space-y-3",
+      onSubmit: async (e) => {
+        e.preventDefault();
+        errBox.classList.add("hidden");
+        submitBtn.disabled = true;
+        const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
+        try {
+          const res = await apiPost(
+            endpoint,
+            {
+              username: userInput.value.trim(),
+              password: pwInput.value,
+            },
+            { skipAuthRedirect: true }
+          );
+          appState.user = res.user;
+          enterAuthenticatedShell();
+        } catch (err) {
+          errBox.textContent =
+            err.message || (mode === "register" ? "Đăng ký không thành công" : "Đăng nhập không thành công");
+          errBox.classList.remove("hidden");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      },
+    },
+    errBox,
+    el("div", null, el("label", { className: "ft-label", for: "login-username", text: "Tên đăng nhập" }), userInput),
+    el("div", null, el("label", { className: "ft-label", for: "login-password", text: "Mật khẩu" }), pwInput, pwHint),
+    submitBtn
   );
 
   function applyMode(nextMode) {
@@ -315,15 +617,18 @@ function showLoginScreen(initialMode = "login") {
     const isReg = mode === "register";
     tabLogin.classList.toggle("is-active", !isReg);
     tabLogin.setAttribute("aria-selected", !isReg ? "true" : "false");
+    tabLogin.tabIndex = !isReg ? 0 : -1;
     tabRegister.classList.toggle("is-active", isReg);
     tabRegister.setAttribute("aria-selected", isReg ? "true" : "false");
+    tabRegister.tabIndex = isReg ? 0 : -1;
+    authForm.setAttribute("aria-labelledby", isReg ? "tab-auth-register" : "tab-auth-login");
 
-    userInput.placeholder = isReg ? "3–32 ký tự (chữ thường, số, _, ., -)…" : "Tên đăng nhập…";
+    userInput.placeholder = isReg ? "3-32 ký tự (a-z, 0-9, _, ., -)…" : "Tên đăng nhập…";
     pwInput.placeholder = isReg ? "Tối thiểu 8 ký tự…" : "Mật khẩu…";
     pwInput.setAttribute("autocomplete", isReg ? "new-password" : "current-password");
     if (isReg) {
       pwInput.setAttribute("minlength", "8");
-      pwHint.textContent = "Chỉ cần tên đăng nhập và mật khẩu (>= 8 ký tự) để tạo tài khoản ngay.";
+      pwHint.textContent = "Chỉ cần tên đăng nhập và mật khẩu từ 8 ký tự để vào ngay";
       pwHint.classList.remove("hidden");
       submitLabel.textContent = "Đăng ký & Vào ngay";
     } else {
@@ -337,66 +642,40 @@ function showLoginScreen(initialMode = "login") {
 
   const card = el(
     "section",
-    { className: "ft-panel w-full max-w-sm p-5 space-y-4" },
+    { className: "ft-panel w-full p-5 space-y-4" },
     el(
       "div",
       null,
-      el("h1", { className: "ft-h1", text: "FamilyTrip AI" }),
+      el("h1", { className: "ft-page-title", text: "FamilyTrip AI" }),
       el("p", {
         className: "ft-muted m-0 mt-1",
-        text: "Đăng nhập hoặc đăng ký nhanh sổ tay lịch trình và kho địa điểm",
+        text: "Sổ tay lịch trình và kho địa điểm du lịch gia đình",
       })
     ),
-    el(
-      "div",
-      { className: "ft-tabs-bar", role: "tablist", "aria-label": "Chọn đăng nhập hoặc đăng ký" },
-      tabLogin,
-      tabRegister
-    ),
-    el(
-      "form",
-      {
-        className: "space-y-3",
-        onSubmit: async (e) => {
-          e.preventDefault();
-          errBox.classList.add("hidden");
-          submitBtn.disabled = true;
-          const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
-          try {
-            const res = await apiPost(
-              endpoint,
-              {
-                username: userInput.value.trim(),
-                password: pwInput.value,
-              },
-              { skipAuthRedirect: true }
-            );
-            appState.user = res.user;
-            enterAuthenticatedShell();
-          } catch (err) {
-            errBox.textContent =
-              err.message || (mode === "register" ? "Đăng ký không thành công." : "Đăng nhập không thành công.");
-            errBox.classList.remove("hidden");
-          } finally {
-            submitBtn.disabled = false;
-          }
-        },
-      },
-      errBox,
-      el("div", null, el("label", { className: "ft-label", for: "login-username", text: "Tên đăng nhập" }), userInput),
-      el("div", null, el("label", { className: "ft-label", for: "login-password", text: "Mật khẩu" }), pwInput, pwHint),
-      submitBtn
-    )
+    tabBar,
+    authForm
   );
 
-  authRoot.appendChild(card);
+  authRoot.appendChild(el("div", { className: "ft-auth-grid" }, card, buildLoginProductPreview()));
 }
 
 function enterAuthenticatedShell() {
   bootScreen.classList.add("hidden");
   authRoot.classList.add("hidden");
   appShell.classList.remove("hidden");
-  appState.route = "trips";
+
+  const parsed = parseHashRoute();
+  if (parsed.route === "admin" && appState.user.role !== "admin") {
+    appState.route = "trips";
+    appState.activeTripId = null;
+    pushOrReplaceHash("#trips", true);
+  } else {
+    appState.route = parsed.route;
+    appState.activeTripId = parsed.tripId;
+    appState.tripView = { activeDay: parsed.activeDay, mobileSection: parsed.mobileSection };
+    pushOrReplaceHash(buildHashString(appState.route, appState.activeTripId, appState.tripView), true);
+  }
+
   renderNavigation();
   renderActiveRoute();
 }

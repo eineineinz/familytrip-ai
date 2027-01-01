@@ -23,8 +23,9 @@ __pycache__/
 /data/
 /backups/
 
-# OS / IDE artifacts
+# OS / IDE / Audit artifacts
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+.impeccable/

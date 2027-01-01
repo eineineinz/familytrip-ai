@@ -1,4 +1,5 @@
 // Screens: Home (Chuyến đi) & Trip Detail (Lịch trình khung giờ · Ăn uống & Cà phê · Địa điểm dự phòng)
+// Strict UI invariant: zero en-dash or em-dash anywhere; instant in-memory UI updates; Time Rail signature; "Sao chép" clipboard export.
 
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
 import {
@@ -16,23 +17,21 @@ import {
   safeHttpUrl,
 } from "./dom.js";
 
-function renderTripMetaBadges(trip) {
+function renderTripHeaderStatusAndDiet(trip, { omitTiming = false } = {}) {
   const badges = [];
   const timing = computeTripTiming(trip.start_date, trip.days);
+
   if (trip.status === "generating") {
     badges.push(el("span", { className: "ft-badge ft-badge-warn", text: "Đang tạo bằng AI" }));
   } else if (trip.status === "failed") {
     badges.push(el("span", { className: "ft-badge ft-badge-error", text: "Tạm dừng · Cần thử lại" }));
-  } else if (timing.state === "upcoming" || timing.state === "ongoing") {
-    badges.push(el("span", { className: "ft-badge ft-badge-ok", text: timing.label }));
-  } else if (timing.label) {
-    badges.push(el("span", { className: "ft-badge", text: timing.label }));
+  } else if (!omitTiming) {
+    if (timing.state === "upcoming" || timing.state === "ongoing") {
+      badges.push(el("span", { className: "ft-badge ft-badge-ok", text: timing.label }));
+    } else if (timing.label) {
+      badges.push(el("span", { className: "ft-badge", text: timing.label }));
+    }
   }
-
-  const groupParts = [`${trip.adults} người lớn`];
-  if (trip.children > 0) groupParts.push(`${trip.children} trẻ em`);
-  if (trip.elderly > 0) groupParts.push(`${trip.elderly} người lớn tuổi`);
-  badges.push(el("span", { className: "ft-badge", text: groupParts.join(" · ") }));
 
   if (trip.preferences && trip.preferences.allergies) {
     badges.push(
@@ -45,8 +44,27 @@ function renderTripMetaBadges(trip) {
   if (trip.preferences && trip.preferences.vegetarian) {
     badges.push(el("span", { className: "ft-badge ft-badge-ok", text: "Ăn chay" }));
   }
-  return el("div", { className: "flex flex-wrap gap-1.5 mt-2" }, badges);
+
+  return badges.length > 0 ? el("div", { className: "flex flex-wrap gap-1.5" }, badges) : null;
 }
+
+function formatGroupSummaryText(trip) {
+  const parts = [`${trip.adults} người lớn`];
+  if (trip.children > 0) parts.push(`${trip.children} trẻ em`);
+  if (trip.elderly > 0) parts.push(`${trip.elderly} người lớn tuổi`);
+  return parts.join(" · ");
+}
+
+function summarizeTripCounts(t) {
+  const totalCount = (t.items_count || 0) + (t.food_count || 0) + (t.backup_count || 0);
+  if (totalCount === 0) return "Chưa có lịch trình";
+  const parts = [`${t.items_count || 0} mục lịch`];
+  if (t.food_count) parts.push(`${t.food_count} quán`);
+  if (t.backup_count) parts.push(`${t.backup_count} dự phòng`);
+  return parts.join(" · ");
+}
+
+// --- HOME SCREEN ---
 
 export async function renderTripsHome(container, ctx) {
   clearNode(container);
@@ -54,8 +72,10 @@ export async function renderTripsHome(container, ctx) {
     el(
       "div",
       { className: "space-y-3" },
-      el("div", { className: "flex items-center justify-between gap-2 mb-3" },
-        el("h1", { className: "ft-h1", text: "Chuyến đi gia đình" }),
+      el(
+        "div",
+        { className: "flex items-center justify-between gap-2 mb-3" },
+        el("h1", { className: "ft-page-title", text: "Chuyến đi gia đình" }),
         el(
           "button",
           {
@@ -82,7 +102,7 @@ export async function renderTripsHome(container, ctx) {
       el(
         "div",
         { className: "ft-alert ft-alert-error space-y-2", role: "alert" },
-        el("p", { className: "m-0", text: err.message || "Không thể tải danh sách chuyến đi." }),
+        el("p", { className: "m-0", text: err.message || "Không thể tải danh sách chuyến đi" }),
         el(
           "button",
           {
@@ -90,7 +110,7 @@ export async function renderTripsHome(container, ctx) {
             className: "ft-btn",
             onClick: () => renderTripsHome(container, ctx),
           },
-          icon("refresh", 15),
+          icon("refresh", 16),
           el("span", { text: "Thử lại" })
         )
       )
@@ -100,27 +120,31 @@ export async function renderTripsHome(container, ctx) {
 
   clearNode(container);
 
-  const header = el(
-    "div",
-    { className: "flex items-center justify-between gap-3 mb-4 flex-wrap" },
+  container.appendChild(
     el(
       "div",
-      null,
-      el("h1", { className: "ft-h1", text: "Chuyến đi gia đình" }),
-      el("p", { className: "ft-muted m-0 mt-0.5", text: "Lịch trình khung giờ, danh sách ăn uống/cà phê và điểm dự phòng" })
-    ),
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ft-btn ft-btn-primary",
-        onClick: () => ctx.navigate("create"),
-      },
-      icon("plus", 16),
-      el("span", { text: "Tạo chuyến mới" })
+      { className: "flex items-center justify-between gap-3 mb-5 flex-wrap" },
+      el(
+        "div",
+        null,
+        el("h1", { className: "ft-page-title", text: "Chuyến đi gia đình" }),
+        el("p", {
+          className: "ft-muted m-0 mt-1",
+          text: "Sổ tay lịch trình khung giờ, quán ăn/cà phê và điểm dự phòng",
+        })
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          className: "ft-btn ft-btn-primary",
+          onClick: () => ctx.navigate("create"),
+        },
+        icon("plus", 16),
+        el("span", { text: "Tạo chuyến mới" })
+      )
     )
   );
-  container.appendChild(header);
 
   if (trips.length === 0) {
     container.appendChild(
@@ -130,7 +154,7 @@ export async function renderTripsHome(container, ctx) {
         el("h2", { className: "ft-h2", text: "Chưa có chuyến đi nào" }),
         el("p", {
           className: "ft-muted m-0 max-w-md mx-auto",
-          text: "Bạn có thể góp trước các quán ăn, quán cà phê hoặc điểm check-in vào Kho địa điểm, hoặc bấm Tạo chuyến mới để AI gợi ý lịch trình ngay.",
+          text: "Bạn có thể lưu trước quán ăn, cà phê hoặc điểm tham quan vào Kho địa điểm, hoặc bấm Tạo chuyến mới để dựng lịch trình ngay.",
         }),
         el(
           "div",
@@ -143,7 +167,7 @@ export async function renderTripsHome(container, ctx) {
               onClick: () => ctx.navigate("create"),
             },
             icon("plus", 16),
-            el("span", { text: "Tạo chuyến đi đầu tiên" })
+            el("span", { text: "Tạo chuyến đầu tiên" })
           ),
           el(
             "button",
@@ -161,7 +185,6 @@ export async function renderTripsHome(container, ctx) {
     return;
   }
 
-  // Separate generating/upcoming highlight vs remaining trips
   const activeGen = trips.filter((t) => t.status !== "ready");
   const readyTrips = trips.filter((t) => t.status === "ready");
 
@@ -171,23 +194,39 @@ export async function renderTripsHome(container, ctx) {
     .sort((a, b) => a.trip.start_date.localeCompare(b.trip.start_date));
 
   const highlightedTrip = upcomingReady.length > 0 ? upcomingReady[0].trip : null;
-  const otherTrips = readyTrips.filter((t) => !highlightedTrip || t.id !== highlightedTrip.id);
+  const remainingUpcoming = upcomingReady.slice(1).map((x) => x.trip);
+  const pastTrips = readyTrips
+    .filter((t) => {
+      const st = computeTripTiming(t.start_date, t.days).state;
+      return st !== "upcoming" && st !== "ongoing";
+    })
+    .sort((a, b) => b.start_date.localeCompare(a.start_date));
 
-  const leftCol = el("div", { className: "space-y-3" });
-  const rightCol = el("div", { className: "space-y-3" });
+  const leftCol = el("div", { className: "space-y-4" });
+  const rightCol = el("div", { className: "space-y-4" });
 
   for (const genTrip of activeGen) {
     leftCol.appendChild(
       el(
         "section",
-        { className: "ft-panel p-4 space-y-2.5" },
+        { className: "ft-panel p-4 space-y-3" },
         el(
           "div",
           { className: "flex items-start justify-between gap-2" },
-          el("div", null,
-            el("h2", { className: "ft-h2", text: genTrip.title }),
+          el(
+            "div",
+            null,
+            el(
+              "button",
+              {
+                type: "button",
+                className: "ft-h2 text-left bg-transparent border-0 p-0 cursor-pointer hover:underline",
+                onClick: () => ctx.openTrip(genTrip.id),
+              },
+              el("span", { text: genTrip.title })
+            ),
             el("p", {
-              className: "ft-muted m-0 mt-0.5",
+              className: "ft-muted m-0 mt-1 tabular-nums",
               text: `${genTrip.area ? `${genTrip.area}, ` : ""}${genTrip.province} · ${formatDateVi(genTrip.start_date)} (${genTrip.days} ngày)`,
             })
           ),
@@ -200,14 +239,18 @@ export async function renderTripsHome(container, ctx) {
           ? el("div", { className: "ft-alert ft-alert-error", text: genTrip.error_message })
           : el("p", { className: "ft-muted m-0", text: genTrip.stage_label_vi || "Đang khởi tạo lịch trình…" }),
         el(
-          "button",
-          {
-            type: "button",
-            className: "ft-btn ft-btn-primary w-full",
-            onClick: () => ctx.openTrip(genTrip.id),
-          },
-          icon("refresh", 15),
-          el("span", { text: genTrip.status === "failed" ? "Mở để thử lại bước đang dở" : "Xem tiến độ tạo lịch" })
+          "div",
+          null,
+          el(
+            "button",
+            {
+              type: "button",
+              className: "ft-btn ft-btn-subtle w-full sm:w-auto",
+              onClick: () => ctx.openTrip(genTrip.id),
+            },
+            icon("refresh", 16),
+            el("span", { text: genTrip.status === "failed" ? "Mở để thử lại bước đang dở" : "Xem tiến độ tạo lịch" })
+          )
         )
       )
     );
@@ -218,6 +261,7 @@ export async function renderTripsHome(container, ctx) {
     const destText = `${highlightedTrip.area ? `${highlightedTrip.area}, ` : ""}${highlightedTrip.province}`;
     const costText = formatVnd(highlightedTrip.computed_total_cost) || "0\u00A0đ";
     const budgetText = highlightedTrip.budget_total ? ` / Ngân sách ${formatVnd(highlightedTrip.budget_total)}` : "";
+    const dietBadges = renderTripHeaderStatusAndDiet(highlightedTrip, { omitTiming: true });
 
     leftCol.appendChild(
       el(
@@ -226,7 +270,7 @@ export async function renderTripsHome(container, ctx) {
         el(
           "div",
           { className: "flex items-center justify-between gap-2 flex-wrap" },
-          el("span", { className: "ft-badge ft-badge-ok", text: `Chuyến sắp tới · ${timing.label}` }),
+          el("span", { className: "ft-badge ft-badge-ok", text: `Sắp khởi hành · ${timing.label}` }),
           el("span", {
             className: "ft-muted tabular-nums",
             text: `${formatDateVi(highlightedTrip.start_date)} · ${highlightedTrip.days} ngày`,
@@ -234,97 +278,128 @@ export async function renderTripsHome(container, ctx) {
         ),
         el(
           "div",
-          null,
-          el("h2", { className: "ft-h1", text: highlightedTrip.title }),
-          el("p", { className: "ft-muted m-0 mt-0.5", text: destText }),
-          renderTripMetaBadges(highlightedTrip)
+          { className: "space-y-1" },
+          el(
+            "button",
+            {
+              type: "button",
+              className: "ft-h1 text-left bg-transparent border-0 p-0 cursor-pointer hover:underline",
+              onClick: () => ctx.openTrip(highlightedTrip.id),
+            },
+            el("span", { text: highlightedTrip.title })
+          ),
+          el("p", {
+            className: "ft-muted m-0",
+            text: `${destText} · ${formatGroupSummaryText(highlightedTrip)}`,
+          }),
+          dietBadges
         ),
         el(
           "div",
-          { className: "ft-panel-subtle p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs" },
-          el("span", {
-            text: `${highlightedTrip.items_count || 0} mục lịch · ${highlightedTrip.food_count || 0} quán ăn/cà phê · ${highlightedTrip.backup_count || 0} dự phòng`,
-          }),
-          el("span", { className: "tabular-nums", text: `Dự kiến: ${costText}${budgetText}` })
+          { className: "ft-divider-strip flex flex-wrap items-center justify-between gap-2 text-xs" },
+          el("span", { className: "text-[var(--color-ink-secondary)]", text: summarizeTripCounts(highlightedTrip) }),
+          el("span", { className: "tabular-nums text-[var(--color-ink-secondary)]", text: `Dự kiến: ${costText}${budgetText}` })
         ),
         highlightedTrip.over_budget && highlightedTrip.budget_warning
           ? el("div", { className: "ft-alert ft-alert-warn", text: highlightedTrip.budget_warning })
           : null,
         el(
-          "button",
-          {
-            type: "button",
-            className: "ft-btn ft-btn-primary w-full",
-            onClick: () => ctx.openTrip(highlightedTrip.id),
-          },
-          icon("calendar", 16),
-          el("span", { text: "Mở lịch trình & danh sách quán" })
+          "div",
+          null,
+          el(
+            "button",
+            {
+              type: "button",
+              className: "ft-btn ft-btn-subtle w-full sm:w-auto",
+              onClick: () => ctx.openTrip(highlightedTrip.id),
+            },
+            icon("calendar", 16),
+            el("span", { text: "Mở lịch trình & danh sách quán" })
+          )
         )
       )
     );
   }
 
-  const listPanel = el(
-    "section",
-    { className: "ft-panel" },
-    el(
-      "div",
-      { className: "ft-panel-header" },
-      el("h2", { className: "ft-h3", text: highlightedTrip ? "Các chuyến khác & Đã đi" : "Danh sách chuyến đi" }),
-      el("span", { className: "ft-muted", text: `${otherTrips.length} chuyến` })
-    )
-  );
-
-  if (otherTrips.length === 0) {
-    listPanel.appendChild(
-      el("div", {
-        className: "p-4 ft-muted",
-        text: "Chưa có chuyến đi cũ hoặc chuyến đi nào khác.",
-      })
+  function buildTripListSection(headingText, listTrips) {
+    const panel = el(
+      "section",
+      { className: "ft-panel" },
+      el(
+        "div",
+        { className: "ft-panel-header" },
+        el("h2", { className: "ft-h3", text: headingText }),
+        el("span", { className: "ft-muted tabular-nums", text: `${listTrips.length} chuyến` })
+      )
     );
-  } else {
+
+    if (listTrips.length === 0) {
+      panel.appendChild(
+        el("div", {
+          className: "p-4 ft-muted",
+          text: "Chưa có chuyến đi nào khác trong mục này",
+        })
+      );
+      return panel;
+    }
+
     const ul = el("ul", { className: "ft-list" });
-    for (const t of otherTrips) {
+    for (const t of listTrips) {
       const timing = computeTripTiming(t.start_date, t.days);
       const dest = `${t.area ? `${t.area}, ` : ""}${t.province}`;
       ul.appendChild(
         el(
           "li",
-          { className: "ft-row flex items-center justify-between gap-3 flex-wrap" },
+          { className: "ft-row flex items-center justify-between gap-3" },
           el(
             "div",
-            { className: "min-w-0 flex-1" },
+            { className: "min-w-0 flex-1 space-y-0.5" },
             el(
               "div",
               { className: "flex items-center gap-2 flex-wrap" },
-              el("span", { className: "font-medium", text: t.title }),
+              el(
+                "button",
+                {
+                  type: "button",
+                  className: "font-medium text-left bg-transparent border-0 p-0 text-[var(--color-ink-primary)] cursor-pointer hover:underline",
+                  onClick: () => ctx.openTrip(t.id),
+                },
+                el("span", { text: t.title })
+              ),
               el("span", {
                 className: timing.state === "past" ? "ft-badge" : "ft-badge ft-badge-ok",
                 text: timing.label,
               })
             ),
             el("p", {
-              className: "ft-muted m-0 mt-0.5 tabular-nums",
-              text: `${dest} · ${formatDateVi(t.start_date)} (${t.days} ngày) · ${t.items_count || 0} mục lịch · ${t.food_count || 0} quán`,
+              className: "ft-muted m-0 tabular-nums",
+              text: `${dest} · ${formatDateVi(t.start_date)} (${t.days} ngày) · ${summarizeTripCounts(t)}`,
             })
           ),
           el(
             "button",
             {
               type: "button",
-              className: "ft-btn ft-btn-sm",
+              className: "ft-btn ft-btn-sm shrink-0",
               onClick: () => ctx.openTrip(t.id),
             },
-            icon("calendar", 14),
             el("span", { text: "Xem" })
           )
         )
       );
     }
-    listPanel.appendChild(ul);
+    panel.appendChild(ul);
+    return panel;
   }
 
-  rightCol.appendChild(listPanel);
+  if (remainingUpcoming.length > 0) {
+    rightCol.appendChild(buildTripListSection("Chuyến sắp đi khác", remainingUpcoming));
+  }
+  if (pastTrips.length > 0 || remainingUpcoming.length === 0) {
+    rightCol.appendChild(
+      buildTripListSection(highlightedTrip ? "Chuyến đã đi" : "Danh sách chuyến đi", pastTrips)
+    );
+  }
 
   if (leftCol.childNodes.length > 0) {
     container.appendChild(el("div", { className: "ft-two-col" }, leftCol, rightCol));
@@ -333,9 +408,139 @@ export async function renderTripsHome(container, ctx) {
   }
 }
 
-// --- TRIP DETAIL SCREEN ---
+// --- FOOD vs CAFE CLASSIFICATION (explicit prefix tag + safe keyword fallback without "trà đá" false positive) ---
 
-export async function renderTripDetail(container, tripId, ctx, viewState = {}) {
+function classifyFoodKind(item) {
+  const tn = (item.travel_note || "").trim();
+  if (tn.startsWith("[Cà phê]") || /^cà phê\b/i.test(tn) || /^cafe\b/i.test(tn)) {
+    return "cafe";
+  }
+  if (tn.startsWith("[Quán ăn]") || /^quán ăn\b/i.test(tn) || /^ăn\b/i.test(tn)) {
+    return "food";
+  }
+  const nameHay = (item.place_name || "").toLowerCase();
+  if (
+    nameHay.includes("cà phê") ||
+    nameHay.includes("ca phe") ||
+    nameHay.includes("cafe") ||
+    nameHay.includes("coffee") ||
+    nameHay.includes("tiệm trà") ||
+    nameHay.includes("trà sữa")
+  ) {
+    return "cafe";
+  }
+  return "food";
+}
+
+function stripFoodKindPrefix(travelNote) {
+  return (travelNote || "").replace(/^\[(Cà phê|Quán ăn)\]\s*·?\s*/i, "").trim();
+}
+
+function buildFoodTravelNote(kind, rawAreaText) {
+  const prefix = kind === "cafe" ? "[Cà phê]" : "[Quán ăn]";
+  const cleanArea = stripFoodKindPrefix(rawAreaText);
+  return cleanArea ? `${prefix} · ${cleanArea}` : prefix;
+}
+
+// --- PLAIN TEXT CLIPBOARD FORMATTER ("Sao chép" - ZERO en/em-dash) ---
+
+function buildPlainTextItinerary(trip) {
+  const lines = [];
+  const dest = `${trip.area ? `${trip.area}, ` : ""}${trip.province}`;
+  lines.push(`${trip.title.toUpperCase()}`);
+  lines.push(`Điểm đến: ${dest} | Khởi hành: ${formatDateVi(trip.start_date)} (${trip.days} ngày)`);
+  if (trip.lodging) {
+    lines.push(`Lưu trú: ${trip.lodging}`);
+  }
+  const totalStr = formatVnd(trip.computed_total_cost) || "0\u00A0đ";
+  lines.push(
+    trip.budget_total
+      ? `Chi phí khung lịch: ${totalStr} / Ngân sách: ${formatVnd(trip.budget_total)}`
+      : `Chi phí khung lịch: ${totalStr}`
+  );
+  lines.push("");
+
+  const timeline = trip.items || [];
+  for (let d = 1; d <= trip.days; d++) {
+    const dayDate = formatDateVi(addDaysIso(trip.start_date, d - 1));
+    lines.push(`[NGÀY ${d} - ${dayDate}]`);
+    const dayItems = timeline.filter((it) => it.day_number === d);
+    if (dayItems.length === 0) {
+      lines.push("- Chưa có mục nào");
+    } else {
+      for (const it of dayItems) {
+        const mark = it.is_checked ? "[x]" : "[ ]";
+        const costPart = it.cost_total ? ` (${formatVnd(it.cost_total)})` : "";
+        lines.push(`${mark} ${it.start_time} - ${it.end_time}: ${it.place_name}${costPart}`);
+        if (!it.is_meal_slot && it.address) {
+          lines.push(`    Địa chỉ: ${it.address}`);
+        }
+        if (it.notes) {
+          lines.push(`    Ghi chú: ${it.notes}`);
+        }
+      }
+    }
+    lines.push("");
+  }
+
+  const foods = trip.food_items || [];
+  if (foods.length > 0) {
+    lines.push("[ĂN UỐNG & CÀ PHÊ]");
+    for (const f of foods) {
+      const mark = f.is_checked ? "[x]" : "[ ]";
+      const kindLbl = classifyFoodKind(f) === "cafe" ? "Cà phê" : "Quán ăn";
+      const addrPart = f.address ? ` - ${f.address}` : "";
+      lines.push(`${mark} (${kindLbl}) ${f.place_name}${addrPart}`);
+    }
+    lines.push("");
+  }
+
+  const backups = trip.backup_items || [];
+  if (backups.length > 0) {
+    lines.push("[ĐỊA ĐIỂM DỰ PHÒNG]");
+    for (const b of backups) {
+      const notePart = b.notes ? ` - ${b.notes}` : "";
+      lines.push(`- ${b.place_name}${notePart}`);
+    }
+  }
+
+  return lines.join("\n").trim();
+}
+
+async function copyTextWithFallback(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await Promise.race([
+        navigator.clipboard.writeText(text),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("clipboard_timeout")), 800)),
+      ]);
+      return true;
+    } catch {
+      // Fall through to offscreen textarea copy for WebViews / permission-gated environments
+    }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "-9999px";
+  ta.style.left = "-9999px";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+// --- TRIP DETAIL SCREEN (Fetch once, repaint synchronously in memory without skeleton flashes!) ---
+
+export async function renderTripDetail(container, tripId, ctx, initialViewState = {}) {
   clearNode(container);
   container.appendChild(
     el(
@@ -346,17 +551,17 @@ export async function renderTripDetail(container, tripId, ctx, viewState = {}) {
     )
   );
 
-  let trip;
+  let currentTrip;
   try {
     const res = await apiGet(`/api/trips/${tripId}`);
-    trip = res.trip;
+    currentTrip = res.trip;
   } catch (err) {
     clearNode(container);
     container.appendChild(
       el(
         "div",
         { className: "ft-alert ft-alert-error space-y-2", role: "alert" },
-        el("p", { className: "m-0", text: err.message || "Không thể tải chi tiết chuyến đi." }),
+        el("p", { className: "m-0", text: err.message || "Không thể tải chi tiết chuyến đi" }),
         el(
           "div",
           { className: "flex gap-2" },
@@ -365,9 +570,9 @@ export async function renderTripDetail(container, tripId, ctx, viewState = {}) {
             {
               type: "button",
               className: "ft-btn",
-              onClick: () => renderTripDetail(container, tripId, ctx, viewState),
+              onClick: () => renderTripDetail(container, tripId, ctx, initialViewState),
             },
-            icon("refresh", 14),
+            icon("refresh", 16),
             el("span", { text: "Thử lại" })
           ),
           el(
@@ -377,7 +582,7 @@ export async function renderTripDetail(container, tripId, ctx, viewState = {}) {
               className: "ft-btn",
               onClick: () => ctx.navigate("trips"),
             },
-            icon("chevronLeft", 14),
+            icon("chevronLeft", 16),
             el("span", { text: "Quay lại danh sách" })
           )
         )
@@ -386,209 +591,387 @@ export async function renderTripDetail(container, tripId, ctx, viewState = {}) {
     return;
   }
 
-  if (trip.status !== "ready") {
-    renderGeneratingPipelineView(container, trip, ctx);
+  if (currentTrip.status !== "ready") {
+    renderGeneratingPipelineView(container, currentTrip, ctx);
     return;
   }
 
-  const activeDay = Math.min(Math.max(1, viewState.activeDay || 1), trip.days);
-  const mobileSection = viewState.mobileSection || "timeline"; // "timeline" | "food_list" | "backup"
-  const foodFilter = viewState.foodFilter || "all"; // "all" | "food" | "cafe" | "unchecked"
+  const state = {
+    activeDay: Math.min(Math.max(1, initialViewState.activeDay || 1), currentTrip.days),
+    mobileSection: initialViewState.mobileSection || "timeline",
+    foodFilter: initialViewState.foodFilter || "all",
+    arrangeMode: false,
+  };
 
-  const rerender = (patch = {}) =>
-    renderTripDetail(container, tripId, ctx, {
-      activeDay,
-      mobileSection,
-      foodFilter,
-      ...patch,
-    });
-
-  clearNode(container);
-
-  // Top Header + Summary Bar
-  const destLabel = `${trip.area ? `${trip.area}, ` : ""}${trip.province}`;
-  const transportLabel = trip.transport ? ` · ${TRANSPORT_LABELS[trip.transport] || trip.transport}` : "";
-  const paceLabel = trip.pace ? ` · Nhịp độ: ${PACE_LABELS[trip.pace] || trip.pace}` : "";
-
-  const topActions = [
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ft-btn ft-btn-sm",
-        onClick: () => openEditTripHeaderSheet(trip, ctx, () => rerender()),
-      },
-      icon("edit", 14),
-      el("span", { text: "Sửa chuyến" })
-    ),
-  ];
-
-  if (trip.can_delete) {
-    topActions.push(
-      el(
-        "button",
-        {
-          type: "button",
-          className: "ft-btn ft-btn-sm ft-btn-danger",
-          onClick: () => openDeleteTripConfirmSheet(trip, ctx),
-        },
-        icon("trash", 14),
-        el("span", { text: "Xóa chuyến" })
-      )
-    );
+  let cachedProvincePlaces = null;
+  async function ensureProvincePlaces() {
+    if (cachedProvincePlaces !== null) return cachedProvincePlaces;
+    try {
+      const res = await apiGet(`/api/places?province=${encodeURIComponent(currentTrip.province)}`);
+      cachedProvincePlaces = res.places || [];
+    } catch {
+      cachedProvincePlaces = [];
+    }
+    return cachedProvincePlaces;
   }
 
-  const headerBlock = el(
-    "div",
-    { className: "space-y-3 mb-4" },
-    el(
-      "div",
-      { className: "flex items-center justify-between gap-2 flex-wrap" },
+  // Silent background refresh of trip JSON (no skeleton wipe!)
+  async function reloadTripSilently(patchState = {}) {
+    Object.assign(state, patchState);
+    const res = await apiGet(`/api/trips/${tripId}`);
+    currentTrip = res.trip;
+    state.activeDay = Math.min(Math.max(1, state.activeDay), currentTrip.days);
+    ctx.syncTripViewParams({ activeDay: state.activeDay, mobileSection: state.mobileSection });
+    paintTripWorkspace();
+  }
+
+  function applyTotalsPatch(totals) {
+    if (!totals) return;
+    currentTrip.computed_total_cost = totals.computed_total_cost;
+    currentTrip.budget_total = totals.budget_total;
+    currentTrip.over_budget = totals.over_budget;
+    currentTrip.budget_warning = totals.budget_warning;
+  }
+
+  function updateViewInMemory(patchState = {}, { scrollToFood = false } = {}) {
+    Object.assign(state, patchState);
+    state.activeDay = Math.min(Math.max(1, state.activeDay), currentTrip.days);
+    ctx.syncTripViewParams({ activeDay: state.activeDay, mobileSection: state.mobileSection });
+    paintTripWorkspace();
+
+    if (scrollToFood) {
+      requestAnimationFrame(() => {
+        const elFood = document.getElementById("panel-food-list");
+        if (elFood) {
+          elFood.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    }
+  }
+
+  function paintTripWorkspace() {
+    clearNode(container);
+    const trip = currentTrip;
+
+    const destLabel = `${trip.area ? `${trip.area}, ` : ""}${trip.province}`;
+    const transportLabel = trip.transport ? ` · ${TRANSPORT_LABELS[trip.transport] || trip.transport}` : "";
+    const paceLabel = trip.pace ? ` · Nhịp độ: ${PACE_LABELS[trip.pace] || trip.pace}` : "";
+
+    const topActions = [
       el(
         "button",
         {
           type: "button",
           className: "ft-btn ft-btn-sm",
-          onClick: () => ctx.navigate("trips"),
+          onClick: async () => {
+            const copied = await copyTextWithFallback(buildPlainTextItinerary(trip));
+            if (copied) {
+              ctx.toastOk("Đã sao chép lịch trình");
+            } else {
+              ctx.toastError("Trình duyệt không cho phép sao chép tự động");
+            }
+          },
         },
-        icon("chevronLeft", 15),
-        el("span", { text: "Chuyến đi" })
+        icon("copy", 16),
+        el("span", { text: "Sao chép" })
       ),
-      el("div", { className: "flex items-center gap-1.5 flex-wrap" }, topActions)
-    ),
-    el(
-      "section",
-      { className: "ft-panel p-3.5 space-y-2.5" },
-      el(
-        "div",
-        { className: "flex items-start justify-between gap-3 flex-wrap" },
-        el(
-          "div",
-          null,
-          el("h1", { className: "ft-h1", text: trip.title }),
-          el("p", {
-            className: "ft-muted m-0 mt-0.5 tabular-nums",
-            text: `${destLabel} · Khởi hành ${formatDateVi(trip.start_date)} (${trip.days} ngày, đến ${trip.arrival_time} / về ${trip.departure_time})${transportLabel}${paceLabel}`,
-          }),
-          trip.lodging
-            ? el("p", { className: "ft-muted m-0 mt-0.5", text: `Lưu trú: ${trip.lodging}` })
-            : null,
-          renderTripMetaBadges(trip)
-        ),
-        el(
-          "div",
-          { className: "ft-panel-subtle px-3 py-2 text-right tabular-nums" },
-          el("div", { className: "ft-muted", text: "Tổng chi phí lịch trình" }),
-          el("div", {
-            className: "font-medium text-sm",
-            text: formatVnd(trip.computed_total_cost) || "0\u00A0đ",
-          }),
-          trip.budget_total !== null && trip.budget_total !== undefined
-            ? el("div", {
-                className: "ft-muted",
-                text: `Ngân sách: ${formatVnd(trip.budget_total)}`,
-              })
-            : el("div", { className: "ft-muted", text: "Chưa đặt trần ngân sách" })
-        )
-      ),
-      trip.over_budget && trip.budget_warning
-        ? el("div", { className: "ft-alert ft-alert-warn", role: "status", text: trip.budget_warning })
-        : null
-    )
-  );
-  container.appendChild(headerBlock);
-
-  const timelineItems = trip.items || [];
-  const foodItems = trip.food_items || [];
-  const backupItems = trip.backup_items || [];
-
-  // Mobile 3-section switcher (< 900px only)
-  const mobileSwitcher = el(
-    "div",
-    { className: "ft-mobile-only ft-tabs-bar mb-3", role: "tablist", "aria-label": "Chế độ xem trong chuyến đi" },
-    [
-      ["timeline", "calendar", `Lịch trình (${timelineItems.length})`],
-      ["food_list", "coffee", `Ăn uống & Cà phê (${foodItems.length})`],
-      ["backup", "lifeBuoy", `Dự phòng (${backupItems.length})`],
-    ].map(([secKey, icName, label]) =>
       el(
         "button",
         {
           type: "button",
-          role: "tab",
-          "aria-selected": mobileSection === secKey ? "true" : "false",
-          className: `ft-chip flex-1 justify-center ${mobileSection === secKey ? "is-active" : ""}`,
-          onClick: () => rerender({ mobileSection: secKey }),
+          className: "ft-btn ft-btn-sm",
+          onClick: (e) => openEditTripHeaderSheet(trip, ctx, () => reloadTripSilently(), e.currentTarget),
         },
-        icon(icName, 15),
-        el("span", { text: label })
+        icon("edit", 16),
+        el("span", { text: "Sửa chuyến" })
+      ),
+    ];
+
+    if (trip.can_delete) {
+      topActions.push(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ft-btn ft-btn-sm ft-btn-danger",
+            onClick: (e) => openDeleteTripConfirmSheet(trip, ctx, e.currentTarget),
+          },
+          icon("trash", 16),
+          el("span", { text: "Xóa chuyến" })
+        )
+      );
+    }
+
+    // Moment: Budget progress bar when budget_total > 0
+    const hasBudget = trip.budget_total !== null && trip.budget_total !== undefined && trip.budget_total > 0;
+    const ratio = hasBudget ? Math.min(1, Math.max(0, (trip.computed_total_cost || 0) / trip.budget_total)) : 0;
+    const budgetProgressNode = hasBudget
+      ? el(
+          "div",
+          { className: "ft-progress-track mt-1.5", "aria-hidden": "true" },
+          el("div", {
+            className: `ft-progress-fill ${trip.over_budget ? "ft-progress-fill-warn" : ""}`,
+            style: `transform: scaleX(${ratio.toFixed(3)});`,
+          })
+        )
+      : null;
+
+    // Surface AI reviewer warnings (excluding duplicate budget_warning)
+    const aiWarnings = (Array.isArray(trip.warnings) ? trip.warnings : []).filter(
+      (w) => w && w !== trip.budget_warning
+    );
+
+    const dietBadges = renderTripHeaderStatusAndDiet(trip);
+
+    const headerBlock = el(
+      "div",
+      { className: "space-y-3 mb-4" },
+      el(
+        "div",
+        { className: "flex items-center justify-between gap-2 flex-wrap ft-no-print" },
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ft-btn ft-btn-sm",
+            onClick: () => ctx.navigate("trips"),
+          },
+          icon("chevronLeft", 16),
+          el("span", { text: "Chuyến đi" })
+        ),
+        el("div", { className: "flex items-center gap-2 flex-wrap" }, topActions)
+      ),
+      el(
+        "section",
+        { className: "ft-panel p-4 space-y-3" },
+        el(
+          "div",
+          { className: "flex items-start justify-between gap-4 flex-wrap" },
+          el(
+            "div",
+            { className: "space-y-1 min-w-0 flex-1" },
+            el("h1", { className: "ft-page-title", text: trip.title }),
+            el("p", {
+              className: "ft-muted m-0 tabular-nums",
+              text: `${destLabel} · ${formatDateVi(trip.start_date)} (${trip.days} ngày, ${trip.arrival_time} - ${trip.departure_time})${transportLabel}${paceLabel} · ${formatGroupSummaryText(trip)}`,
+            }),
+            trip.lodging ? el("p", { className: "ft-muted m-0", text: `Lưu trú: ${trip.lodging}` }) : null,
+            dietBadges
+          ),
+          el(
+            "div",
+            { className: "min-w-[200px] sm:text-right tabular-nums" },
+            el("div", { className: "ft-muted", text: "Chi phí khung lịch" }),
+            el("div", {
+              className: "font-medium text-base",
+              text: formatVnd(trip.computed_total_cost) || "0\u00A0đ",
+            }),
+            trip.budget_total !== null && trip.budget_total !== undefined
+              ? el("div", {
+                  className: "ft-muted",
+                  text: `Ngân sách: ${formatVnd(trip.budget_total)}`,
+                })
+              : el("div", { className: "ft-muted", text: "Giá quán lẻ bên cạnh để tham khảo" }),
+            budgetProgressNode
+          )
+        ),
+        trip.over_budget && trip.budget_warning
+          ? el("div", { className: "ft-alert ft-alert-warn", role: "status", text: trip.budget_warning })
+          : null,
+        aiWarnings.length > 0
+          ? el(
+              "div",
+              { className: "ft-alert ft-alert-warn space-y-1", role: "status" },
+              aiWarnings.map((w) => el("p", { className: "m-0 text-xs", text: `Lưu ý rà soát: ${w}` }))
+            )
+          : null
       )
-    )
-  );
-  container.appendChild(mobileSwitcher);
+    );
+    container.appendChild(headerBlock);
 
-  // Build Left Column: Timeline by Day
-  const timelinePanel = buildTimelinePanel(trip, timelineItems, activeDay, ctx, rerender);
+    const timelineItems = trip.items || [];
+    const foodItems = trip.food_items || [];
+    const backupItems = trip.backup_items || [];
 
-  // Build Right Column: Food & Cafe List + Backup Places List
-  const foodPanel = buildFoodPanel(trip, foodItems, foodFilter, ctx, rerender);
-  const backupPanel = buildBackupPanel(trip, backupItems, timelineItems, activeDay, ctx, rerender);
+    // Mobile 3-section segmented switcher (< 900px only, concise labels that never clip!)
+    const sectionDefs = [
+      ["timeline", `Lịch (${timelineItems.length})`, "panel-timeline-main"],
+      ["food_list", `Quán (${foodItems.length})`, "panel-food-list"],
+      ["backup", `Dự phòng (${backupItems.length})`, "panel-backup-list"],
+    ];
 
-  // Responsive visibility: on < 900px show selected mobileSection; on >= 900px show both columns side by side
-  if (mobileSection !== "timeline") {
-    timelinePanel.classList.add("ft-mobile-inactive");
+    const mobileSwitcher = el(
+      "div",
+      {
+        className: "ft-mobile-only ft-seg-bar mb-3",
+        role: "tablist",
+        "aria-label": "Chế độ xem trong chuyến đi",
+        onKeydown: (e) => {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          e.preventDefault();
+          const curIdx = sectionDefs.findIndex(([k]) => k === state.mobileSection);
+          const nextIdx =
+            e.key === "ArrowRight"
+              ? (curIdx + 1) % sectionDefs.length
+              : (curIdx - 1 + sectionDefs.length) % sectionDefs.length;
+          updateViewInMemory({ mobileSection: sectionDefs[nextIdx][0] });
+        },
+      },
+      sectionDefs.map(([secKey, label, panelId]) => {
+        const isSel = state.mobileSection === secKey;
+        return el(
+          "button",
+          {
+            type: "button",
+            role: "tab",
+            "aria-selected": isSel ? "true" : "false",
+            "aria-controls": panelId,
+            tabIndex: isSel ? 0 : -1,
+            className: `ft-seg-btn ${isSel ? "is-active" : ""}`,
+            onClick: () => updateViewInMemory({ mobileSection: secKey }),
+          },
+          el("span", { className: "tabular-nums", text: label })
+        );
+      })
+    );
+    container.appendChild(mobileSwitcher);
+
+    const helpers = {
+      state,
+      trip,
+      ensureProvincePlaces,
+      updateViewInMemory,
+      reloadTripSilently,
+      applyTotalsPatch,
+      onToggleCheck: async (item, nextChecked, checkboxEl) => {
+        const prev = item.is_checked;
+        item.is_checked = nextChecked;
+        paintTripWorkspace();
+        try {
+          const res = await apiPatch(`/api/trip-items/${item.id}/check`, { is_checked: nextChecked });
+          Object.assign(item, res.item);
+          paintTripWorkspace();
+        } catch (err) {
+          item.is_checked = prev;
+          if (checkboxEl) checkboxEl.checked = prev;
+          paintTripWorkspace();
+          ctx.toastError(err.message);
+        }
+      },
+      onReorderItem: async (item, direction) => {
+        try {
+          const res = await apiPost(`/api/trip-items/${item.id}/reorder`, { direction });
+          currentTrip = res.trip;
+          paintTripWorkspace();
+        } catch (err) {
+          ctx.toastError(err.message);
+        }
+      },
+      onDeleteItemWithUndo: async (item) => {
+        try {
+          const res = await apiDelete(`/api/trip-items/${item.id}`);
+          const snap = res.deleted_item || item;
+          applyTotalsPatch(res.trip_totals);
+          currentTrip.items = (currentTrip.items || []).filter((x) => x.id !== item.id);
+          currentTrip.food_items = (currentTrip.food_items || []).filter((x) => x.id !== item.id);
+          currentTrip.backup_items = (currentTrip.backup_items || []).filter((x) => x.id !== item.id);
+          paintTripWorkspace();
+
+          ctx.showUndo(`Đã xóa "${snap.place_name}"`, async () => {
+            await apiPost(`/api/trips/${trip.id}/items`, {
+              item_section: snap.item_section || "timeline",
+              day_number: snap.day_number || 1,
+              start_time: snap.start_time || "09:00",
+              end_time: snap.end_time || "10:30",
+              place_id: snap.place_id || null,
+              place_name: snap.place_name,
+              address: snap.address || null,
+              category: snap.category || "tham_quan",
+              cost_total: snap.cost_total,
+              notes: snap.notes || null,
+              travel_note: snap.travel_note || null,
+              is_checked: Boolean(snap.is_checked),
+              source: snap.source || "manual",
+              sort_order: snap.sort_order ?? null,
+            });
+            await reloadTripSilently();
+          });
+        } catch (err) {
+          ctx.toastError(err.message);
+        }
+      },
+    };
+
+    const timelinePanel = buildTimelinePanel(timelineItems, ctx, helpers);
+    const foodPanel = buildFoodPanel(foodItems, ctx, helpers);
+    const backupPanel = buildBackupPanel(backupItems, timelineItems, ctx, helpers);
+
+    if (state.mobileSection !== "timeline") {
+      timelinePanel.classList.add("ft-mobile-inactive");
+    }
+    if (state.mobileSection !== "food_list") {
+      foodPanel.classList.add("ft-mobile-inactive");
+    }
+    if (state.mobileSection !== "backup") {
+      backupPanel.classList.add("ft-mobile-inactive");
+    }
+
+    const rightColumn = el("div", { className: "space-y-4", id: "trip-side-lists" }, foodPanel, backupPanel);
+    container.appendChild(el("div", { className: "ft-two-col" }, timelinePanel, rightColumn));
   }
-  if (mobileSection !== "food_list") {
-    foodPanel.classList.add("ft-mobile-inactive");
-  }
-  if (mobileSection !== "backup") {
-    backupPanel.classList.add("ft-mobile-inactive");
-  }
 
-  const rightColumn = el("div", { className: "space-y-4", id: "trip-side-lists" }, foodPanel, backupPanel);
-  container.appendChild(el("div", { className: "ft-two-col" }, timelinePanel, rightColumn));
+  paintTripWorkspace();
 }
 
-function buildTimelinePanel(trip, timelineItems, activeDay, ctx, rerender) {
-  const dayTabs = el("div", { className: "ft-tabs-bar px-3.5 pt-2.5 pb-2 border-b border-[var(--color-border-subtle)]" });
+function buildTimelinePanel(timelineItems, ctx, helpers) {
+  const { trip, state, updateViewInMemory, reloadTripSilently, ensureProvincePlaces } = helpers;
+
+  const dayTabs = el(
+    "div",
+    {
+      className: "ft-filter-bar px-4 py-2.5 border-b border-[var(--color-border-subtle)]",
+      role: "radiogroup",
+      "aria-label": "Chọn ngày trong lịch trình",
+    }
+  );
   for (let d = 1; d <= trip.days; d++) {
     const dayDate = formatDateVi(addDaysIso(trip.start_date, d - 1)).slice(0, 5);
     const countOnDay = timelineItems.filter((it) => it.day_number === d).length;
+    const isSel = d === state.activeDay;
     dayTabs.appendChild(
       el(
         "button",
         {
           type: "button",
-          className: `ft-chip ${d === activeDay ? "is-active" : ""}`,
-          "aria-pressed": d === activeDay ? "true" : "false",
-          onClick: () => rerender({ activeDay: d }),
+          role: "radio",
+          "aria-checked": isSel ? "true" : "false",
+          className: `ft-chip ${isSel ? "is-active" : ""}`,
+          onClick: () => updateViewInMemory({ activeDay: d }),
         },
         el("span", { className: "tabular-nums", text: `Ngày ${d} (${dayDate}) · ${countOnDay}` })
       )
     );
   }
 
-  const dayItems = timelineItems.filter((it) => it.day_number === activeDay);
+  const dayItems = timelineItems.filter((it) => it.day_number === state.activeDay);
   const ul = el("ul", { className: "ft-list" });
 
   if (dayItems.length === 0) {
     ul.appendChild(
       el("li", {
         className: "p-4 ft-muted",
-        text: `Ngày ${activeDay} chưa có mục nào. Bấm "+ Thêm mục" để bổ sung điểm đi hoặc khung giờ ăn uống.`,
+        text: `Ngày ${state.activeDay} chưa có mục nào. Bấm Thêm điểm hoặc Khung giờ ăn để bổ sung.`,
       })
     );
   } else {
     dayItems.forEach((item, idx) => {
-      ul.appendChild(
-        renderTimelineRow(item, idx, dayItems.length, trip, ctx, rerender)
-      );
+      ul.appendChild(renderTimelineRow(item, idx, dayItems.length, ctx, helpers));
     });
   }
 
   return el(
     "section",
-    { className: "ft-panel" },
+    { className: "ft-panel", id: "panel-timeline-main" },
     el(
       "div",
       { className: "ft-panel-header" },
@@ -600,26 +983,41 @@ function buildTimelinePanel(trip, timelineItems, activeDay, ctx, rerender) {
       ),
       el(
         "div",
-        { className: "flex items-center gap-1.5" },
+        { className: "flex items-center gap-1.5 flex-wrap ft-no-print" },
+        dayItems.length > 1
+          ? el(
+              "button",
+              {
+                type: "button",
+                "aria-pressed": state.arrangeMode ? "true" : "false",
+                className: `ft-btn ft-btn-sm ${state.arrangeMode ? "ft-btn-subtle" : ""}`,
+                onClick: () => updateViewInMemory({ arrangeMode: !state.arrangeMode }),
+              },
+              icon("sliders", 16),
+              el("span", { text: state.arrangeMode ? "Xong sắp xếp" : "Sắp xếp" })
+            )
+          : null,
         el(
           "button",
           {
             type: "button",
             className: "ft-btn ft-btn-sm",
-            onClick: () => openAddItemSheet(trip, "timeline", activeDay, true, ctx, () => rerender()),
+            onClick: (e) =>
+              openAddItemSheet(trip, "timeline", state.activeDay, true, ensureProvincePlaces, ctx, () => reloadTripSilently(), e.currentTarget),
           },
-          icon("coffee", 13),
-          el("span", { text: "+ Khung giờ ăn/cafe" })
+          icon("coffee", 16),
+          el("span", { text: "Khung giờ ăn" })
         ),
         el(
           "button",
           {
             type: "button",
-            className: "ft-btn ft-btn-sm ft-btn-primary",
-            onClick: () => openAddItemSheet(trip, "timeline", activeDay, false, ctx, () => rerender()),
+            className: "ft-btn ft-btn-sm ft-btn-subtle",
+            onClick: (e) =>
+              openAddItemSheet(trip, "timeline", state.activeDay, false, ensureProvincePlaces, ctx, () => reloadTripSilently(), e.currentTarget),
           },
-          icon("plus", 13),
-          el("span", { text: "+ Thêm điểm" })
+          icon("plus", 16),
+          el("span", { text: "Thêm điểm" })
         )
       )
     ),
@@ -628,7 +1026,8 @@ function buildTimelinePanel(trip, timelineItems, activeDay, ctx, rerender) {
   );
 }
 
-function renderTimelineRow(item, idx, totalInDay, trip, ctx, rerender) {
+function renderTimelineRow(item, idx, totalInDay, ctx, helpers) {
+  const { trip, state, updateViewInMemory, reloadTripSilently, onToggleCheck, onReorderItem, onDeleteItemWithUndo } = helpers;
   const isSlot = Boolean(item.is_meal_slot);
   const rowClass = [
     isSlot ? "ft-row-slot" : "ft-row",
@@ -642,32 +1041,36 @@ function renderTimelineRow(item, idx, totalInDay, trip, ctx, rerender) {
     className: "ft-check",
     checked: item.is_checked,
     "aria-label": `Đánh dấu đã hoàn thành ${item.place_name}`,
-    onChange: async (e) => {
-      try {
-        await apiPatch(`/api/trip-items/${item.id}/check`, { is_checked: e.target.checked });
-        rerender();
-      } catch (err) {
-        e.target.checked = !e.target.checked;
-        ctx.toastError(err.message);
-      }
-    },
+    onChange: (e) => onToggleCheck(item, e.target.checked, checkbox),
   });
+  const checkHit = el("label", { className: "ft-check-hit" }, checkbox);
 
-  const badges = [];
+  const railNode = el(
+    "div",
+    { className: "ft-rail", "aria-hidden": "true" },
+    el("span", { className: isSlot ? "ft-rail-dot-slot" : "ft-rail-dot" })
+  );
+
+  // Exception badges only ("Khung giờ mở", "Chưa kiểm chứng"); routine metadata stays quiet text
+  const exceptionBadges = [];
   if (isSlot) {
-    badges.push(el("span", { className: "ft-badge", text: "Khung giờ mở" }));
-  } else {
-    badges.push(el("span", { className: "ft-badge", text: CATEGORY_LABELS[item.category] || item.category }));
-    badges.push(el("span", { className: "ft-badge", text: SOURCE_LABELS[item.source] || item.source }));
-    if (item.is_unverified) {
-      badges.push(el("span", { className: "ft-badge ft-badge-warn", text: "Chưa kiểm chứng" }));
-    }
-  }
-  const vnd = formatVnd(item.cost_total);
-  if (vnd) {
-    badges.push(el("span", { className: "ft-badge tabular-nums", text: vnd }));
+    exceptionBadges.push(el("span", { className: "ft-badge", text: "Khung giờ mở" }));
+  } else if (item.is_unverified) {
+    exceptionBadges.push(el("span", { className: "ft-badge ft-badge-warn", text: "Chưa kiểm chứng" }));
   }
 
+  const metaParts = [];
+  const vnd = formatVnd(item.cost_total);
+  if (vnd && item.cost_total > 0) {
+    metaParts.push(vnd);
+  }
+  if (!isSlot) {
+    metaParts.push(CATEGORY_LABELS[item.category] || item.category);
+    if (item.source === "family") metaParts.push("Kho gia đình");
+    else if (item.source === "web_search") metaParts.push("Tìm từ web");
+  }
+
+  // Row actions: strictly 2 clean buttons in normal mode ("Chỉ đường" / "Chọn quán Ăn/Cafe" + "Sửa")
   const actions = [];
   if (isSlot) {
     actions.push(
@@ -676,13 +1079,9 @@ function renderTimelineRow(item, idx, totalInDay, trip, ctx, rerender) {
         {
           type: "button",
           className: "ft-btn ft-btn-sm",
-          onClick: () => {
-            rerender({ mobileSection: "food_list" });
-            const elFood = document.getElementById("panel-food-list");
-            if (elFood) elFood.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          },
+          onClick: () => updateViewInMemory({ mobileSection: "food_list" }, { scrollToFood: true }),
         },
-        icon("coffee", 13),
+        icon("coffee", 16),
         el("span", { text: "Chọn quán Ăn/Cafe" })
       )
     );
@@ -698,106 +1097,90 @@ function renderTimelineRow(item, idx, totalInDay, trip, ctx, rerender) {
             rel: "noopener noreferrer",
             className: "ft-btn ft-btn-sm",
           },
-          icon("mapPin", 13),
+          icon("mapPin", 16),
           el("span", { text: "Chỉ đường" })
         )
       );
     }
-    const safeSrc = safeHttpUrl(item.source_url || item.reference_url);
-    if (safeSrc) {
+  }
+
+  actions.push(
+    el(
+      "button",
+      {
+        type: "button",
+        className: "ft-btn ft-btn-sm",
+        onClick: (e) =>
+          openEditItemSheet(
+            item,
+            trip,
+            { canUp: idx > 0, canDown: idx < totalInDay - 1 },
+            ctx,
+            () => reloadTripSilently(),
+            onReorderItem,
+            onDeleteItemWithUndo,
+            e.currentTarget
+          ),
+      },
+      el("span", { text: "Sửa" })
+    )
+  );
+
+  if (state.arrangeMode) {
+    if (idx > 0) {
       actions.push(
         el(
-          "a",
+          "button",
           {
-            href: safeSrc,
-            target: "_blank",
-            rel: "noopener noreferrer",
+            type: "button",
             className: "ft-btn ft-btn-sm",
+            onClick: () => onReorderItem(item, "up"),
           },
-          icon("externalLink", 13),
-          el("span", { text: "Nguồn" })
+          icon("arrowUp", 16),
+          el("span", { text: "Lên" })
+        )
+      );
+    }
+    if (idx < totalInDay - 1) {
+      actions.push(
+        el(
+          "button",
+          {
+            type: "button",
+            className: "ft-btn ft-btn-sm",
+            onClick: () => onReorderItem(item, "down"),
+          },
+          icon("arrowDown", 16),
+          el("span", { text: "Xuống" })
         )
       );
     }
   }
 
-  actions.push(
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ft-btn ft-btn-sm",
-        onClick: () => openEditItemSheet(item, trip, ctx, () => rerender()),
-      },
-      icon("edit", 13),
-      el("span", { text: "Sửa" })
-    )
-  );
-
-  if (idx > 0) {
+  const safeSrc = !isSlot ? safeHttpUrl(item.source_url || item.reference_url) : null;
+  if (safeSrc) {
     actions.push(
       el(
-        "button",
+        "a",
         {
-          type: "button",
-          className: "ft-btn ft-btn-sm",
-          onClick: async () => {
-            try {
-              await apiPost(`/api/trip-items/${item.id}/reorder`, { direction: "up" });
-              rerender();
-            } catch (err) {
-              ctx.toastError(err.message);
-            }
-          },
+          href: safeSrc,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          className: "text-xs text-[var(--color-ink-muted)] underline underline-offset-4 px-1.5 py-1",
         },
-        icon("arrowUp", 13),
-        el("span", { text: "Lên" })
+        el("span", { text: "Nguồn" })
       )
     );
   }
-
-  if (idx < totalInDay - 1) {
-    actions.push(
-      el(
-        "button",
-        {
-          type: "button",
-          className: "ft-btn ft-btn-sm",
-          onClick: async () => {
-            try {
-              await apiPost(`/api/trip-items/${item.id}/reorder`, { direction: "down" });
-              rerender();
-            } catch (err) {
-              ctx.toastError(err.message);
-            }
-          },
-        },
-        icon("arrowDown", 13),
-        el("span", { text: "Xuống" })
-      )
-    );
-  }
-
-  actions.push(
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ft-btn ft-btn-sm",
-        onClick: () => handleDeleteItemWithUndo(item, trip.id, ctx, rerender),
-      },
-      icon("trash", 13),
-      el("span", { text: "Xóa" })
-    )
-  );
 
   return el(
     "li",
-    { className: rowClass },
+    { className: rowClass, dataset: { itemId: item.id } },
     el(
       "div",
       { className: "flex items-start gap-2.5" },
-      checkbox,
+      checkHit,
+      railNode,
       el(
         "div",
         { className: "min-w-0 flex-1 space-y-1" },
@@ -809,59 +1192,65 @@ function renderTimelineRow(item, idx, totalInDay, trip, ctx, rerender) {
             { className: "flex items-baseline gap-2 flex-wrap" },
             el("span", {
               className: "text-xs tabular-nums text-[var(--color-accent)]",
-              text: `${item.start_time} – ${item.end_time}`,
+              text: `${item.start_time} - ${item.end_time}`,
             }),
             el("span", { className: "ft-item-title font-medium", text: item.place_name })
           ),
-          el("div", { className: "flex flex-wrap gap-1" }, badges)
+          exceptionBadges.length > 0 ? el("div", { className: "flex flex-wrap gap-1.5" }, exceptionBadges) : null
         ),
+        metaParts.length > 0
+          ? el("p", { className: "ft-muted m-0 tabular-nums", text: metaParts.join(" · ") })
+          : null,
         !isSlot && item.address
-          ? el("p", { className: "ft-muted m-0", text: `Địa chỉ: ${item.address}` })
+          ? el("p", { className: "ft-muted m-0", text: item.address })
           : null,
-        item.travel_note
-          ? el("p", { className: "ft-muted m-0", text: item.travel_note })
-          : null,
+        item.travel_note ? el("p", { className: "ft-muted m-0", text: item.travel_note }) : null,
         item.notes
           ? el("p", { className: "m-0 text-[0.8125rem] text-[var(--color-ink-secondary)]", text: item.notes })
           : null,
-        el("div", { className: "flex flex-wrap gap-1.5 pt-1" }, actions)
+        el("div", { className: "flex items-center flex-wrap gap-2 pt-1 ft-no-print" }, actions)
       )
     )
   );
 }
 
-function isCafeText(item) {
-  const hay = `${item.place_name || ""} ${item.travel_note || ""} ${item.notes || ""}`.toLowerCase();
-  return hay.includes("cà phê") || hay.includes("ca phe") || hay.includes("cafe") || hay.includes("coffee") || hay.includes("trà");
-}
+function buildFoodPanel(foodItems, ctx, helpers) {
+  const { trip, state, updateViewInMemory, reloadTripSilently, ensureProvincePlaces } = helpers;
 
-function buildFoodPanel(trip, foodItems, foodFilter, ctx, rerender) {
+  const checkedCount = foodItems.filter((it) => it.is_checked).length;
+
   const filterBar = el(
     "div",
-    { className: "ft-tabs-bar px-3.5 pt-2 pb-2 border-b border-[var(--color-border-subtle)]" },
+    {
+      className: "ft-filter-bar px-4 py-2.5 border-b border-[var(--color-border-subtle)]",
+      role: "radiogroup",
+      "aria-label": "Lọc danh sách ăn uống và cà phê",
+    },
     [
       ["all", `Tất cả (${foodItems.length})`],
-      ["food", "Quán ăn / Đặc sản"],
+      ["food", "Quán ăn"],
       ["cafe", "Cà phê / Nước"],
       ["unchecked", "Chưa ghé"],
-    ].map(([fKey, label]) =>
-      el(
+    ].map(([fKey, label]) => {
+      const isSel = state.foodFilter === fKey;
+      return el(
         "button",
         {
           type: "button",
-          className: `ft-chip ${foodFilter === fKey ? "is-active" : ""}`,
-          "aria-pressed": foodFilter === fKey ? "true" : "false",
-          onClick: () => rerender({ foodFilter: fKey }),
+          role: "radio",
+          "aria-checked": isSel ? "true" : "false",
+          className: `ft-chip ${isSel ? "is-active" : ""}`,
+          onClick: () => updateViewInMemory({ foodFilter: fKey }),
         },
-        el("span", { text: label })
-      )
-    )
+        el("span", { className: "tabular-nums", text: label })
+      );
+    })
   );
 
   const visible = foodItems.filter((it) => {
-    if (foodFilter === "unchecked") return !it.is_checked;
-    if (foodFilter === "cafe") return isCafeText(it);
-    if (foodFilter === "food") return !isCafeText(it);
+    if (state.foodFilter === "unchecked") return !it.is_checked;
+    if (state.foodFilter === "cafe") return classifyFoodKind(it) === "cafe";
+    if (state.foodFilter === "food") return classifyFoodKind(it) === "food";
     return true;
   });
 
@@ -870,12 +1259,12 @@ function buildFoodPanel(trip, foodItems, foodFilter, ctx, rerender) {
     ul.appendChild(
       el("li", {
         className: "p-4 ft-muted",
-        text: "Chưa có quán nào trong bộ lọc này. Bấm '+ Thêm quán' để lưu quán ăn hoặc tiệm cà phê riêng cho chuyến đi.",
+        text: "Chưa có quán nào trong bộ lọc này. Bấm Thêm quán để lưu quán ăn hoặc tiệm cà phê cho chuyến đi.",
       })
     );
   } else {
     for (const item of visible) {
-      ul.appendChild(renderChecklistSpotRow(item, "food_list", trip, [], 1, ctx, rerender));
+      ul.appendChild(renderChecklistSpotRow(item, "food_list", [], ctx, helpers));
     }
   }
 
@@ -889,17 +1278,23 @@ function buildFoodPanel(trip, foodItems, foodFilter, ctx, rerender) {
         "div",
         { className: "flex items-center gap-2" },
         icon("coffee", 16),
-        el("h2", { className: "ft-h3", text: "Danh sách Ăn uống & Cà phê" })
+        el("div", null,
+          el("h2", { className: "ft-h3", text: "Ăn uống & Cà phê" }),
+          foodItems.length > 0
+            ? el("div", { className: "ft-muted tabular-nums", text: `Đã ghé ${checkedCount}/${foodItems.length} quán` })
+            : null
+        )
       ),
       el(
         "button",
         {
           type: "button",
-          className: "ft-btn ft-btn-sm ft-btn-primary",
-          onClick: () => openAddItemSheet(trip, "food_list", 1, false, ctx, () => rerender()),
+          className: "ft-btn ft-btn-sm ft-btn-subtle ft-no-print",
+          onClick: (e) =>
+            openAddItemSheet(trip, "food_list", 1, false, ensureProvincePlaces, ctx, () => reloadTripSilently(), e.currentTarget),
         },
-        icon("plus", 13),
-        el("span", { text: "+ Thêm quán" })
+        icon("plus", 16),
+        el("span", { text: "Thêm quán" })
       )
     ),
     filterBar,
@@ -907,7 +1302,9 @@ function buildFoodPanel(trip, foodItems, foodFilter, ctx, rerender) {
   );
 }
 
-function buildBackupPanel(trip, backupItems, timelineItems, activeDay, ctx, rerender) {
+function buildBackupPanel(backupItems, timelineItems, ctx, helpers) {
+  const { trip, state, reloadTripSilently, ensureProvincePlaces } = helpers;
+
   const ul = el("ul", { className: "ft-list" });
   if (backupItems.length === 0) {
     ul.appendChild(
@@ -918,7 +1315,7 @@ function buildBackupPanel(trip, backupItems, timelineItems, activeDay, ctx, rere
     );
   } else {
     for (const item of backupItems) {
-      ul.appendChild(renderChecklistSpotRow(item, "backup", trip, timelineItems, activeDay, ctx, rerender));
+      ul.appendChild(renderChecklistSpotRow(item, "backup", timelineItems, ctx, helpers));
     }
   }
 
@@ -932,53 +1329,53 @@ function buildBackupPanel(trip, backupItems, timelineItems, activeDay, ctx, rere
         "div",
         { className: "flex items-center gap-2" },
         icon("lifeBuoy", 16),
-        el("h2", { className: "ft-h3", text: "Địa điểm dự phòng (khi có sự cố)" })
+        el("h2", { className: "ft-h3", text: "Địa điểm dự phòng" })
       ),
       el(
         "button",
         {
           type: "button",
-          className: "ft-btn ft-btn-sm",
-          onClick: () => openAddItemSheet(trip, "backup", activeDay, false, ctx, () => rerender()),
+          className: "ft-btn ft-btn-sm ft-no-print",
+          onClick: (e) =>
+            openAddItemSheet(trip, "backup", state.activeDay, false, ensureProvincePlaces, ctx, () => reloadTripSilently(), e.currentTarget),
         },
-        icon("plus", 13),
-        el("span", { text: "+ Thêm dự phòng" })
+        icon("plus", 16),
+        el("span", { text: "Thêm dự phòng" })
       )
     ),
     ul
   );
 }
 
-function renderChecklistSpotRow(item, sectionKind, trip, timelineItems, activeDay, ctx, rerender) {
+function renderChecklistSpotRow(item, sectionKind, timelineItems, ctx, helpers) {
+  const { trip, state, reloadTripSilently, onToggleCheck, onReorderItem, onDeleteItemWithUndo } = helpers;
+
   const checkbox = el("input", {
     type: "checkbox",
     className: "ft-check",
     checked: item.is_checked,
     "aria-label": `Đánh dấu đã ghé ${item.place_name}`,
-    onChange: async (e) => {
-      try {
-        await apiPatch(`/api/trip-items/${item.id}/check`, { is_checked: e.target.checked });
-        rerender();
-      } catch (err) {
-        e.target.checked = !e.target.checked;
-        ctx.toastError(err.message);
-      }
-    },
+    onChange: (e) => onToggleCheck(item, e.target.checked, checkbox),
   });
+  const checkHit = el("label", { className: "ft-check-hit" }, checkbox);
 
-  const badges = [
-    el("span", { className: "ft-badge", text: SOURCE_LABELS[item.source] || item.source }),
-  ];
-  if (sectionKind === "food_list") {
-    badges.unshift(el("span", { className: "ft-badge", text: isCafeText(item) ? "Cà phê" : "Ăn uống" }));
-  }
+  const exceptionBadges = [];
   if (item.is_unverified) {
-    badges.push(el("span", { className: "ft-badge ft-badge-warn", text: "Chưa kiểm chứng" }));
+    exceptionBadges.push(el("span", { className: "ft-badge ft-badge-warn", text: "Chưa kiểm chứng" }));
   }
+
+  const metaParts = [];
+  if (sectionKind === "food_list") {
+    metaParts.push(classifyFoodKind(item) === "cafe" ? "Cà phê / Nước" : "Quán ăn");
+  }
+  const cleanArea = stripFoodKindPrefix(item.travel_note);
+  if (cleanArea) metaParts.push(cleanArea);
   const vnd = formatVnd(item.cost_total);
   if (vnd && item.cost_total > 0) {
-    badges.push(el("span", { className: "ft-badge tabular-nums", text: vnd }));
+    metaParts.push(vnd);
   }
+  if (item.source === "family") metaParts.push("Kho gia đình");
+  else if (item.source === "web_search") metaParts.push("Tìm từ web");
 
   const actions = [];
   if (sectionKind === "backup") {
@@ -987,10 +1384,19 @@ function renderChecklistSpotRow(item, sectionKind, trip, timelineItems, activeDa
         "button",
         {
           type: "button",
-          className: "ft-btn ft-btn-sm ft-btn-primary",
-          onClick: () => openPromoteBackupSheet(item, trip, timelineItems, activeDay, ctx, () => rerender()),
+          className: "ft-btn ft-btn-sm ft-btn-subtle",
+          onClick: (e) =>
+            openPromoteBackupSheet(
+              item,
+              trip,
+              timelineItems,
+              state.activeDay,
+              ctx,
+              (chosenDay) => reloadTripSilently({ activeDay: chosenDay, mobileSection: "timeline" }),
+              e.currentTarget
+            ),
         },
-        icon("calendar", 13),
+        icon("calendar", 16),
         el("span", { text: "Đưa vào lịch" })
       )
     );
@@ -1007,25 +1413,8 @@ function renderChecklistSpotRow(item, sectionKind, trip, timelineItems, activeDa
           rel: "noopener noreferrer",
           className: "ft-btn ft-btn-sm",
         },
-        icon("mapPin", 13),
+        icon("mapPin", 16),
         el("span", { text: "Chỉ đường" })
-      )
-    );
-  }
-
-  const safeSrc = safeHttpUrl(item.source_url || item.reference_url);
-  if (safeSrc) {
-    actions.push(
-      el(
-        "a",
-        {
-          href: safeSrc,
-          target: "_blank",
-          rel: "noopener noreferrer",
-          className: "ft-btn ft-btn-sm",
-        },
-        icon("externalLink", 13),
-        el("span", { text: "Nguồn" })
       )
     );
   }
@@ -1036,30 +1425,45 @@ function renderChecklistSpotRow(item, sectionKind, trip, timelineItems, activeDa
       {
         type: "button",
         className: "ft-btn ft-btn-sm",
-        onClick: () => openEditItemSheet(item, trip, ctx, () => rerender()),
+        onClick: (e) =>
+          openEditItemSheet(
+            item,
+            trip,
+            { canUp: false, canDown: false },
+            ctx,
+            () => reloadTripSilently(),
+            onReorderItem,
+            onDeleteItemWithUndo,
+            e.currentTarget
+          ),
       },
-      icon("edit", 13),
       el("span", { text: "Sửa" })
-    ),
-    el(
-      "button",
-      {
-        type: "button",
-        className: "ft-btn ft-btn-sm",
-        onClick: () => handleDeleteItemWithUndo(item, trip.id, ctx, rerender),
-      },
-      icon("trash", 13),
-      el("span", { text: "Xóa" })
     )
   );
 
+  const safeSrc = safeHttpUrl(item.source_url || item.reference_url);
+  if (safeSrc) {
+    actions.push(
+      el(
+        "a",
+        {
+          href: safeSrc,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          className: "text-xs text-[var(--color-ink-muted)] underline underline-offset-4 px-1.5 py-1",
+        },
+        el("span", { text: "Nguồn" })
+      )
+    );
+  }
+
   return el(
     "li",
-    { className: `ft-row ${item.is_checked ? "ft-row-checked" : ""}` },
+    { className: `ft-row ${item.is_checked ? "ft-row-checked" : ""}`, dataset: { itemId: item.id } },
     el(
       "div",
       { className: "flex items-start gap-2.5" },
-      checkbox,
+      checkHit,
       el(
         "div",
         { className: "min-w-0 flex-1 space-y-1" },
@@ -1067,48 +1471,19 @@ function renderChecklistSpotRow(item, sectionKind, trip, timelineItems, activeDa
           "div",
           { className: "flex items-center justify-between gap-2 flex-wrap" },
           el("span", { className: "ft-item-title font-medium", text: item.place_name }),
-          el("div", { className: "flex flex-wrap gap-1" }, badges)
+          exceptionBadges.length > 0 ? el("div", { className: "flex flex-wrap gap-1.5" }, exceptionBadges) : null
         ),
-        item.address
-          ? el("p", { className: "ft-muted m-0", text: item.address })
+        metaParts.length > 0
+          ? el("p", { className: "ft-muted m-0 tabular-nums", text: metaParts.join(" · ") })
           : null,
-        item.travel_note
-          ? el("p", { className: "ft-muted m-0", text: item.travel_note })
-          : null,
+        item.address ? el("p", { className: "ft-muted m-0", text: item.address }) : null,
         item.notes
           ? el("p", { className: "m-0 text-[0.8125rem] text-[var(--color-ink-secondary)]", text: item.notes })
           : null,
-        el("div", { className: "flex flex-wrap gap-1.5 pt-1" }, actions)
+        el("div", { className: "flex items-center flex-wrap gap-2 pt-1 ft-no-print" }, actions)
       )
     )
   );
-}
-
-async function handleDeleteItemWithUndo(item, tripId, ctx, rerender) {
-  try {
-    const res = await apiDelete(`/api/trip-items/${item.id}`);
-    const snap = res.deleted_item || item;
-    rerender();
-    ctx.showUndo(`Đã xóa "${snap.place_name}"`, async () => {
-      await apiPost(`/api/trips/${tripId}/items`, {
-        item_section: snap.item_section || "timeline",
-        day_number: snap.day_number || 1,
-        start_time: snap.start_time || "09:00",
-        end_time: snap.end_time || "10:30",
-        place_id: snap.place_id || null,
-        place_name: snap.place_name,
-        address: snap.address || null,
-        category: snap.category || "tham_quan",
-        cost_total: snap.cost_total,
-        notes: snap.notes || null,
-        travel_note: snap.travel_note || null,
-        is_checked: Boolean(snap.is_checked),
-      });
-      rerender();
-    });
-  } catch (err) {
-    ctx.toastError(err.message);
-  }
 }
 
 // --- STEP-BY-STEP AI PIPELINE PROGRESS VIEW ---
@@ -1117,9 +1492,9 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
   clearNode(container);
 
   const stagesOrder = [
-    ["search", "Bước 1: Tìm địa điểm"],
-    ["draft", "Bước 2: Dựng lịch trình & quán ăn"],
-    ["review", "Bước 3: Rà soát lịch trình"],
+    ["search", "Bước 1: Tìm địa điểm", "Ưu tiên kho gia đình và tìm bổ sung từ web"],
+    ["draft", "Bước 2: Dựng lịch trình & quán ăn", "Tách riêng khung giờ ăn mở, quán ngon và điểm dự phòng"],
+    ["review", "Bước 3: Rà soát lịch trình", "Kiểm tra điều kiện dị ứng, sức khỏe và khung giờ"],
   ];
 
   const timerText = el("span", { className: "ft-muted tabular-nums shrink-0 whitespace-nowrap", text: "0 giây" });
@@ -1127,7 +1502,7 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
   const retryBtn = el(
     "button",
     { type: "button", className: "ft-btn ft-btn-primary hidden" },
-    icon("refresh", 15),
+    icon("refresh", 16),
     el("span", { text: "Thử lại bước hiện tại" })
   );
   const stepsList = el("ul", { className: "ft-list" });
@@ -1135,7 +1510,7 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
   function updateStageListUI(currentStage, status) {
     clearNode(stepsList);
     const currentIdx = stagesOrder.findIndex(([k]) => k === currentStage);
-    stagesOrder.forEach(([key, label], idx) => {
+    stagesOrder.forEach(([key, label, subDesc], idx) => {
       let badgeText = "Chờ";
       let badgeCls = "ft-badge";
       if (status === "ready" || (currentIdx > idx && currentIdx !== -1)) {
@@ -1154,7 +1529,12 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
         el(
           "li",
           { className: "ft-row flex items-center justify-between gap-3" },
-          el("span", { className: idx === currentIdx ? "font-medium" : "", text: label }),
+          el(
+            "div",
+            { className: "min-w-0 flex-1" },
+            el("div", { className: idx === currentIdx ? "font-medium" : "", text: label }),
+            idx === currentIdx ? el("p", { className: "ft-muted m-0 mt-0.5", text: subDesc }) : null
+          ),
           el("span", { className: `${badgeCls} shrink-0 whitespace-nowrap`, text: badgeText })
         )
       );
@@ -1171,7 +1551,7 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
         className: "ft-btn ft-btn-sm",
         onClick: () => ctx.navigate("trips"),
       },
-      icon("chevronLeft", 15),
+      icon("chevronLeft", 16),
       el("span", { text: "Danh sách chuyến đi" })
     ),
     el(
@@ -1186,13 +1566,13 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
           el("h1", { className: "ft-h2", text: initialTrip.title }),
           el("p", {
             className: "ft-muted m-0 mt-0.5",
-            text: "Đang tạo lịch trình (khoảng 20–45 giây)",
+            text: "Đang tạo lịch trình (khoảng 20-45 giây, các bước đã xong luôn được giữ lại)",
           })
         ),
         timerText
       ),
       stepsList,
-      el("div", { className: "p-3.5 space-y-2.5" }, errorBox, retryBtn)
+      el("div", { className: "p-4 space-y-3" }, errorBox, retryBtn)
     )
   );
   container.appendChild(card);
@@ -1234,7 +1614,7 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
         currentTrip = err.payload.trip;
       }
       updateStageListUI(currentTrip.stage || "search", "failed");
-      errorBox.textContent = err.message || "Không thể hoàn tất bước hiện tại.";
+      errorBox.textContent = err.message || "Không thể hoàn tất bước hiện tại";
       errorBox.classList.remove("hidden");
       retryBtn.classList.remove("hidden");
     } finally {
@@ -1254,12 +1634,15 @@ function renderGeneratingPipelineView(container, initialTrip, ctx) {
   }
 }
 
-// --- BOTTOM SHEETS: EDIT ITEM (WITH 409 CONFLICT HANDLING), ADD ITEM, PROMOTE BACKUP, EDIT/DELETE TRIP ---
+// --- BOTTOM SHEETS: EDIT ITEM (409 CONFLICT + REORDER + DELETE), ADD ITEM (CONNECTED TO KHO ĐỊA ĐIỂM), PROMOTE, TRIP EDIT ---
 
-function openEditItemSheet(initialItem, trip, ctx, onSaved) {
+function openEditItemSheet(initialItem, trip, moveCaps, ctx, onSaved, onReorderItem, onDeleteItemWithUndo, triggerEl = null) {
   let workingVersion = initialItem.version;
-  const isTimeline = (initialItem.item_section || "timeline") === "timeline";
+  const itemSection = initialItem.item_section || "timeline";
+  const isTimeline = itemSection === "timeline";
+  const isFood = itemSection === "food_list";
 
+  let foodKind = isFood ? classifyFoodKind(initialItem) : "food";
   const nameInput = el("input", { type: "text", name: "place_name", autocomplete: "off", className: "ft-input", value: initialItem.place_name, maxLength: 200 });
   const daySelect = el(
     "select",
@@ -1277,6 +1660,13 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
       el("option", { value: val, selected: initialItem.category === val, text: lbl })
     )
   );
+
+  const foodKindSeg = isFood
+    ? buildFoodKindSegmented(foodKind, (nextK) => {
+        foodKind = nextK;
+      })
+    : null;
+
   const costInput = el("input", {
     type: "number",
     name: "cost_total",
@@ -1302,9 +1692,9 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
     name: "travel_note",
     autocomplete: "off",
     className: "ft-input",
-    value: initialItem.travel_note || "",
+    value: isFood ? stripFoodKindPrefix(initialItem.travel_note) : initialItem.travel_note || "",
     maxLength: 500,
-    placeholder: isTimeline ? "Ghi chú di chuyển / khu vực…" : "Phân loại (ví dụ: Cà phê · Khu trung tâm)…",
+    placeholder: isFood ? "Khu vực / buổi ăn (ví dụ: Phường 3, Ăn sáng)…" : "Ghi chú di chuyển / khu vực…",
   });
   const notesInput = el("textarea", {
     name: "notes",
@@ -1320,7 +1710,6 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
   const saveBtn = el(
     "button",
     { type: "submit", className: "ft-btn ft-btn-primary w-full" },
-    icon("check", 16),
     el("span", { text: "Lưu thay đổi" })
   );
 
@@ -1330,13 +1719,16 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
     saveBtn.disabled = true;
 
     const costRaw = costInput.value.trim();
+    const rawTravel = travelInput.value.trim();
+    const finalTravel = isFood ? buildFoodTravelNote(foodKind, rawTravel) : rawTravel || null;
+
     const payload = {
       version: versionToUse,
       place_name: nameInput.value.trim(),
-      category: catSelect.value,
+      category: isFood ? "an_uong" : catSelect.value,
       cost_total: costRaw === "" ? null : Number(costRaw),
       address: addrInput.value.trim() || null,
-      travel_note: travelInput.value.trim() || null,
+      travel_note: finalTravel,
       notes: notesInput.value.trim() || null,
     };
     if (isTimeline) {
@@ -1356,12 +1748,12 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
         conflictBox.appendChild(
           el("p", {
             className: "m-0 font-medium",
-            text: err.message || "Mục này vừa được một thiết bị khác cập nhật trước bạn.",
+            text: err.message || "Mục này vừa được một thiết bị khác cập nhật trước bạn",
           })
         );
         const latestSummary = [
           `Tên mới nhất: ${latest.place_name}`,
-          isTimeline ? `Giờ: Ngày ${latest.day_number} (${latest.start_time} – ${latest.end_time})` : null,
+          isTimeline ? `Giờ: Ngày ${latest.day_number} (${latest.start_time} - ${latest.end_time})` : null,
           `Chi phí: ${formatVnd(latest.cost_total) || "Chưa đặt"}`,
           latest.notes ? `Ghi chú: ${latest.notes}` : null,
         ]
@@ -1388,12 +1780,12 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
                   catSelect.value = latest.category;
                   costInput.value = latest.cost_total ?? "";
                   addrInput.value = latest.address || "";
-                  travelInput.value = latest.travel_note || "";
+                  travelInput.value = isFood ? stripFoodKindPrefix(latest.travel_note) : latest.travel_note || "";
                   notesInput.value = latest.notes || "";
                   conflictBox.classList.add("hidden");
                 },
               },
-              icon("refresh", 13),
+              icon("refresh", 16),
               el("span", { text: "Nạp nội dung mới nhất vào ô sửa" })
             ),
             el(
@@ -1406,20 +1798,57 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
                   submitPatch(latest.version);
                 },
               },
-              icon("check", 13),
               el("span", { text: "Giữ bản của tôi & lưu tiếp" })
             )
           )
         );
         conflictBox.classList.remove("hidden");
       } else {
-        errorBox.textContent = err.message || "Không thể lưu thay đổi.";
+        errorBox.textContent = err.message || "Không thể lưu thay đổi";
         errorBox.classList.remove("hidden");
       }
     } finally {
       saveBtn.disabled = false;
     }
   }
+
+  const moveRow =
+    isTimeline && (moveCaps.canUp || moveCaps.canDown)
+      ? el(
+          "div",
+          { className: "flex gap-2" },
+          moveCaps.canUp
+            ? el(
+                "button",
+                {
+                  type: "button",
+                  className: "ft-btn flex-1",
+                  onClick: async () => {
+                    ctx.closeSheet();
+                    await onReorderItem(initialItem, "up");
+                  },
+                },
+                icon("arrowUp", 16),
+                el("span", { text: "Đổi lên khung giờ trên" })
+              )
+            : null,
+          moveCaps.canDown
+            ? el(
+                "button",
+                {
+                  type: "button",
+                  className: "ft-btn flex-1",
+                  onClick: async () => {
+                    ctx.closeSheet();
+                    await onReorderItem(initialItem, "down");
+                  },
+                },
+                icon("arrowDown", 16),
+                el("span", { text: "Đổi xuống khung giờ dưới" })
+              )
+            : null
+        )
+      : null;
 
   const form = el(
     "form",
@@ -1442,34 +1871,102 @@ function openEditItemSheet(initialItem, trip, ctx, onSaved) {
           el("div", null, el("label", { className: "ft-label", for: "ed-end", text: "Kết thúc" }), Object.assign(endInput, { id: "ed-end" }))
         )
       : null,
+    isFood
+      ? el("div", null, el("span", { className: "ft-label", text: "Nhóm quán" }), foodKindSeg)
+      : null,
     el(
       "div",
-      { className: "grid grid-cols-2 gap-2" },
-      el("div", null, el("label", { className: "ft-label", for: "ed-cat", text: "Loại hình" }), Object.assign(catSelect, { id: "ed-cat" })),
-      el("div", null, el("label", { className: "ft-label", for: "ed-cost", text: "Chi phí cả đoàn (VNĐ)" }), Object.assign(costInput, { id: "ed-cost" }))
+      { className: isFood ? "grid grid-cols-1 gap-2" : "grid grid-cols-2 gap-2" },
+      !isFood
+        ? el("div", null, el("label", { className: "ft-label", for: "ed-cat", text: "Loại hình" }), Object.assign(catSelect, { id: "ed-cat" }))
+        : null,
+      el(
+        "div",
+        null,
+        el("label", {
+          className: "ft-label",
+          for: "ed-cost",
+          text: isTimeline ? "Chi phí cả đoàn (VNĐ)" : "Chi phí tham khảo cả đoàn (VNĐ)",
+        }),
+        Object.assign(costInput, { id: "ed-cost" })
+      )
     ),
     el("div", null, el("label", { className: "ft-label", for: "ed-addr", text: "Địa chỉ" }), Object.assign(addrInput, { id: "ed-addr" })),
-    el("div", null, el("label", { className: "ft-label", for: "ed-travel", text: isTimeline ? "Khu vực / Di chuyển" : "Nhãn phân loại & Khu vực" }), Object.assign(travelInput, { id: "ed-travel" })),
+    el("div", null, el("label", { className: "ft-label", for: "ed-travel", text: isFood ? "Khu vực / Buổi ăn" : "Khu vực / Di chuyển" }), Object.assign(travelInput, { id: "ed-travel" })),
     el("div", null, el("label", { className: "ft-label", for: "ed-notes", text: "Ghi chú" }), Object.assign(notesInput, { id: "ed-notes" })),
     el(
       "div",
-      { className: "pt-1 space-y-2" },
+      { className: "pt-2 space-y-2 border-t border-[var(--color-border-subtle)]" },
       saveBtn,
+      moveRow,
       el(
         "button",
-        { type: "button", className: "ft-btn w-full", onClick: () => ctx.closeSheet() },
-        el("span", { text: "Đóng" })
+        {
+          type: "button",
+          className: "ft-btn ft-btn-danger w-full",
+          onClick: () => {
+            ctx.closeSheet();
+            onDeleteItemWithUndo(initialItem);
+          },
+        },
+        icon("trash", 16),
+        el("span", { text: "Xóa mục này (có Hoàn tác 8s)" })
       )
     )
   );
 
-  ctx.openSheet("Chỉnh sửa mục", form);
+  ctx.openSheet("Chỉnh sửa mục", form, triggerEl);
 }
 
-function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, onAdded) {
+function buildFoodKindSegmented(initialKind, onChange) {
+  let cur = initialKind;
+  const btnFood = el(
+    "button",
+    {
+      type: "button",
+      role: "radio",
+      "aria-checked": cur === "food" ? "true" : "false",
+      className: `ft-seg-btn ${cur === "food" ? "is-active" : ""}`,
+      onClick: () => {
+        cur = "food";
+        btnFood.classList.add("is-active");
+        btnFood.setAttribute("aria-checked", "true");
+        btnCafe.classList.remove("is-active");
+        btnCafe.setAttribute("aria-checked", "false");
+        onChange("food");
+      },
+    },
+    el("span", { text: "Quán ăn / Đặc sản" })
+  );
+  const btnCafe = el(
+    "button",
+    {
+      type: "button",
+      role: "radio",
+      "aria-checked": cur === "cafe" ? "true" : "false",
+      className: `ft-seg-btn ${cur === "cafe" ? "is-active" : ""}`,
+      onClick: () => {
+        cur = "cafe";
+        btnCafe.classList.add("is-active");
+        btnCafe.setAttribute("aria-checked", "true");
+        btnFood.classList.remove("is-active");
+        btnFood.setAttribute("aria-checked", "false");
+        onChange("cafe");
+      },
+    },
+    el("span", { text: "Cà phê / Nước" })
+  );
+  return el("div", { className: "ft-seg-bar", role: "radiogroup", "aria-label": "Chọn nhóm quán ăn hoặc cà phê" }, btnFood, btnCafe);
+}
+
+function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ensureProvincePlaces, ctx, onAdded, triggerEl = null) {
   const isTimeline = itemSection === "timeline";
-  const defaultCat = itemSection === "food_list" || isMealSlotPreset ? "an_uong" : "tham_quan";
+  const isFood = itemSection === "food_list";
+  const defaultCat = isFood || isMealSlotPreset ? "an_uong" : "tham_quan";
   const defaultTitle = isMealSlotPreset ? "Khung giờ ăn trưa" : "";
+
+  let selectedPlaceId = null;
+  let foodKind = "food";
 
   const nameInput = el("input", {
     type: "text",
@@ -1480,9 +1977,12 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
     maxLength: 200,
     placeholder: isMealSlotPreset
       ? "Ví dụ: Khung giờ ăn trưa / Khung giờ cà phê chiều…"
-      : itemSection === "food_list"
-      ? "Ví dụ: Bánh căn Nhà Chung / Cafe Lưng Chừng…"
+      : isFood
+      ? "Ví dụ: Bánh căn Nhà Chung, Túi Mơ To…"
       : "Tên địa điểm…",
+    onInput: () => {
+      selectedPlaceId = null;
+    },
   });
   const daySelect = el(
     "select",
@@ -1503,6 +2003,11 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
     className: "ft-input tabular-nums",
     value: isMealSlotPreset ? "13:00" : "10:30",
   });
+  const foodKindSeg = isFood
+    ? buildFoodKindSegmented(foodKind, (nextK) => {
+        foodKind = nextK;
+      })
+    : null;
   const costInput = el("input", {
     type: "number",
     name: "cost_total",
@@ -1527,12 +2032,7 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
     autocomplete: "off",
     className: "ft-input",
     maxLength: 500,
-    placeholder:
-      itemSection === "food_list"
-        ? "Ví dụ: Cà phê · Phường 3 hoặc Ăn sáng · Gần chợ…"
-        : itemSection === "backup"
-        ? "Khu vực / Tuyến đường…"
-        : "Ghi chú di chuyển / khu vực…",
+    placeholder: isFood ? "Khu vực / buổi ăn (ví dụ: Phường 3)…" : "Khu vực / tuyến đường…",
   });
   const notesInput = el("textarea", {
     name: "notes",
@@ -1540,9 +2040,81 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
     maxLength: 1500,
     placeholder:
       itemSection === "backup"
-        ? "Ví dụ: Dự phòng khi trời mưa hoặc khi điểm chính quá đông…"
+        ? "Ví dụ: Dự phòng trong nhà khi trời mưa…"
         : "Ghi chú thêm (tùy chọn)…",
   });
+
+  // Connect directly to Kho địa điểm (F6)!
+  let libraryPickerBlock = null;
+  if (!isMealSlotPreset) {
+    const libSearchInput = el("input", {
+      type: "search",
+      autocomplete: "off",
+      className: "ft-input",
+      placeholder: `Tìm nhanh từ Kho địa điểm (${trip.province})…`,
+      "aria-label": "Chọn nhanh từ Kho địa điểm gia đình",
+    });
+    const libChipsBox = el("div", { className: "ft-filter-bar mt-2" });
+    let allProvPlaces = [];
+
+    function renderLibSuggestions(query) {
+      clearNode(libChipsBox);
+      const q = (query || "").trim().toLowerCase();
+      const pool = allProvPlaces.filter((p) => {
+        if (p.status === "hidden") return false;
+        if (isFood && p.category !== "an_uong") return false;
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          (p.normalized_name && p.normalized_name.includes(q)) ||
+          (p.area && p.area.toLowerCase().includes(q))
+        );
+      });
+
+      for (const pl of pool.slice(0, 6)) {
+        libChipsBox.appendChild(
+          el(
+            "button",
+            {
+              type: "button",
+              className: "ft-chip",
+              onClick: () => {
+                selectedPlaceId = pl.id;
+                nameInput.value = pl.name;
+                addrInput.value = pl.address || "";
+                travelInput.value = pl.area || "";
+                notesInput.value = pl.notes || "";
+                if (pl.cost_per_person !== null && pl.cost_per_person !== undefined) {
+                  costInput.value = String(pl.cost_per_person * Math.max(1, trip.adults || 2));
+                }
+              },
+            },
+            icon("mapPin", 16),
+            el("span", { text: pl.name })
+          )
+        );
+      }
+    }
+
+    libSearchInput.addEventListener("input", () => renderLibSuggestions(libSearchInput.value));
+
+    ensureProvincePlaces().then((places) => {
+      allProvPlaces = places || [];
+      if (allProvPlaces.length > 0) {
+        renderLibSuggestions("");
+      } else {
+        libSearchInput.placeholder = `Kho địa điểm chưa có mục nào ở ${trip.province}`;
+      }
+    });
+
+    libraryPickerBlock = el(
+      "div",
+      { className: "pb-3 border-b border-[var(--color-border-subtle)]" },
+      el("span", { className: "ft-label", text: `Chọn nhanh từ Kho địa điểm (${trip.province})` }),
+      libSearchInput,
+      libChipsBox
+    );
+  }
 
   const errorBox = el("div", { className: "ft-alert ft-alert-error hidden", role: "alert" });
   const saveBtn = el(
@@ -1553,7 +2125,7 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
   );
 
   const headingMap = {
-    timeline: isMealSlotPreset ? "Thêm khung giờ Ăn uống / Cà phê" : "Thêm điểm vào lịch trình",
+    timeline: isMealSlotPreset ? "Thêm khung giờ ăn uống / cà phê" : "Thêm điểm vào lịch trình",
     food_list: "Thêm quán vào Ăn uống & Cà phê",
     backup: "Thêm địa điểm dự phòng",
   };
@@ -1567,23 +2139,27 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
         errorBox.classList.add("hidden");
         saveBtn.disabled = true;
         const costRaw = costInput.value.trim();
+        const rawTravel = travelInput.value.trim();
+        const finalTravel = isFood ? buildFoodTravelNote(foodKind, rawTravel) : rawTravel || null;
+
         try {
           await apiPost(`/api/trips/${trip.id}/items`, {
             item_section: itemSection,
             day_number: isTimeline ? Number(daySelect.value) : 1,
             start_time: isTimeline ? startInput.value : "00:00",
             end_time: isTimeline ? endInput.value : "23:59",
+            place_id: selectedPlaceId,
             place_name: nameInput.value.trim(),
             category: defaultCat,
             cost_total: costRaw === "" ? null : Number(costRaw),
             address: isMealSlotPreset ? null : addrInput.value.trim() || null,
-            travel_note: travelInput.value.trim() || null,
+            travel_note: finalTravel,
             notes: notesInput.value.trim() || null,
           });
           ctx.closeSheet();
           onAdded();
         } catch (err) {
-          errorBox.textContent = err.message || "Không thể thêm mục mới.";
+          errorBox.textContent = err.message || "Không thể thêm mục mới";
           errorBox.classList.remove("hidden");
         } finally {
           saveBtn.disabled = false;
@@ -1591,6 +2167,7 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
       },
     },
     errorBox,
+    libraryPickerBlock,
     el("div", null, el("label", { className: "ft-label", for: "add-name", text: isMealSlotPreset ? "Tên khung giờ" : "Tên địa điểm / quán" }), Object.assign(nameInput, { id: "add-name" })),
     isTimeline
       ? el(
@@ -1601,11 +2178,21 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
           el("div", null, el("label", { className: "ft-label", for: "add-end", text: "Kết thúc" }), Object.assign(endInput, { id: "add-end" }))
         )
       : null,
-    el("div", null, el("label", { className: "ft-label", for: "add-cost", text: "Chi phí dự kiến cả đoàn (VNĐ)" }), Object.assign(costInput, { id: "add-cost" })),
+    isFood ? el("div", null, el("span", { className: "ft-label", text: "Nhóm quán" }), foodKindSeg) : null,
+    el(
+      "div",
+      null,
+      el("label", {
+        className: "ft-label",
+        for: "add-cost",
+        text: isTimeline ? "Chi phí dự kiến cả đoàn (VNĐ)" : "Chi phí tham khảo cả đoàn (VNĐ, không cộng vào tổng lịch)",
+      }),
+      Object.assign(costInput, { id: "add-cost" })
+    ),
     !isMealSlotPreset
       ? el("div", null, el("label", { className: "ft-label", for: "add-addr", text: "Địa chỉ" }), Object.assign(addrInput, { id: "add-addr" }))
       : null,
-    el("div", null, el("label", { className: "ft-label", for: "add-travel", text: itemSection === "food_list" ? "Phân loại (Ăn uống / Cà phê) & Khu vực" : "Khu vực / Di chuyển" }), Object.assign(travelInput, { id: "add-travel" })),
+    el("div", null, el("label", { className: "ft-label", for: "add-travel", text: isFood ? "Khu vực / Buổi ăn" : "Khu vực / Di chuyển" }), Object.assign(travelInput, { id: "add-travel" })),
     el("div", null, el("label", { className: "ft-label", for: "add-notes", text: "Ghi chú" }), Object.assign(notesInput, { id: "add-notes" })),
     el(
       "div",
@@ -1615,31 +2202,31 @@ function openAddItemSheet(trip, itemSection, defaultDay, isMealSlotPreset, ctx, 
     )
   );
 
-  ctx.openSheet(headingMap[itemSection] || "Thêm mục", form);
+  ctx.openSheet(headingMap[itemSection] || "Thêm mục", form, triggerEl);
 }
 
-function openPromoteBackupSheet(backupItem, trip, timelineItems, defaultDay, ctx, onPromoted) {
+function openPromoteBackupSheet(backupItem, trip, timelineItems, defaultDay, ctx, onPromoted, triggerEl = null) {
   const daySelect = el(
     "select",
-    { className: "ft-select" },
+    { name: "day_number", className: "ft-select" },
     Array.from({ length: trip.days }, (_, i) =>
       el("option", { value: i + 1, selected: defaultDay === i + 1, text: `Ngày ${i + 1}` })
     )
   );
-  const startInput = el("input", { type: "time", className: "ft-input tabular-nums", value: "14:30" });
-  const endInput = el("input", { type: "time", className: "ft-input tabular-nums", value: "16:30" });
-  const replaceSelect = el("select", { className: "ft-select" });
+  const startInput = el("input", { type: "time", name: "start_time", className: "ft-input tabular-nums", value: "14:30" });
+  const endInput = el("input", { type: "time", name: "end_time", className: "ft-input tabular-nums", value: "16:30" });
+  const replaceSelect = el("select", { name: "replace_item_id", className: "ft-select" });
 
   function rebuildReplaceOptions() {
     clearNode(replaceSelect);
-    replaceSelect.appendChild(el("option", { value: "", text: "-- Giữ nguyên các điểm cũ (chỉ chèn thêm) --" }));
+    replaceSelect.appendChild(el("option", { value: "", text: "-- Giữ nguyên điểm cũ (chèn thêm đúng thứ tự giờ) --" }));
     const chosenDay = Number(daySelect.value);
     for (const it of timelineItems.filter((x) => x.day_number === chosenDay && !x.is_meal_slot)) {
       replaceSelect.appendChild(
         el("option", {
           value: it.id,
           dataset: { start: it.start_time, end: it.end_time },
-          text: `Thay cho: ${it.start_time}–${it.end_time} · ${it.place_name} (đẩy về Dự phòng)`,
+          text: `Thay cho: ${it.start_time} - ${it.end_time} · ${it.place_name} (đẩy về Dự phòng)`,
         })
       );
     }
@@ -1671,17 +2258,19 @@ function openPromoteBackupSheet(backupItem, trip, timelineItems, defaultDay, ctx
         e.preventDefault();
         errorBox.classList.add("hidden");
         submitBtn.disabled = true;
+        const chosenDay = Number(daySelect.value);
         try {
           await apiPost(`/api/trip-items/${backupItem.id}/promote`, {
-            day_number: Number(daySelect.value),
+            day_number: chosenDay,
             start_time: startInput.value,
             end_time: endInput.value,
             replace_item_id: replaceSelect.value ? Number(replaceSelect.value) : null,
           });
           ctx.closeSheet();
-          onPromoted();
+          ctx.toastOk(`Đã đưa "${backupItem.place_name}" vào Ngày ${chosenDay}`);
+          onPromoted(chosenDay);
         } catch (err) {
-          errorBox.textContent = err.message || "Không thể đưa địa điểm vào lịch.";
+          errorBox.textContent = err.message || "Không thể đưa địa điểm vào lịch";
           errorBox.classList.remove("hidden");
         } finally {
           submitBtn.disabled = false;
@@ -1706,10 +2295,10 @@ function openPromoteBackupSheet(backupItem, trip, timelineItems, defaultDay, ctx
     )
   );
 
-  ctx.openSheet("Đưa địa điểm dự phòng vào lịch", form);
+  ctx.openSheet("Đưa địa điểm dự phòng vào lịch", form, triggerEl);
 }
 
-function openEditTripHeaderSheet(trip, ctx, onSaved) {
+function openEditTripHeaderSheet(trip, ctx, onSaved, triggerEl = null) {
   const titleInput = el("input", { type: "text", name: "title", autocomplete: "off", className: "ft-input", value: trip.title, maxLength: 200 });
   const dateInput = el("input", { type: "date", name: "start_date", className: "ft-input tabular-nums", value: trip.start_date });
   const arrInput = el("input", { type: "time", name: "arrival_time", className: "ft-input tabular-nums", value: trip.arrival_time });
@@ -1730,7 +2319,6 @@ function openEditTripHeaderSheet(trip, ctx, onSaved) {
   const saveBtn = el(
     "button",
     { type: "submit", className: "ft-btn ft-btn-primary w-full" },
-    icon("check", 16),
     el("span", { text: "Lưu thông tin chuyến đi" })
   );
 
@@ -1753,9 +2341,10 @@ function openEditTripHeaderSheet(trip, ctx, onSaved) {
             lodging: lodgingInput.value.trim() || null,
           });
           ctx.closeSheet();
+          ctx.toastOk("Đã cập nhật thông tin chuyến đi");
           onSaved();
         } catch (err) {
-          errorBox.textContent = err.message || "Không thể cập nhật chuyến đi.";
+          errorBox.textContent = err.message || "Không thể cập nhật chuyến đi";
           errorBox.classList.remove("hidden");
         } finally {
           saveBtn.disabled = false;
@@ -1781,10 +2370,10 @@ function openEditTripHeaderSheet(trip, ctx, onSaved) {
     )
   );
 
-  ctx.openSheet("Sửa thông tin chuyến đi", form);
+  ctx.openSheet("Sửa thông tin chuyến đi", form, triggerEl);
 }
 
-function openDeleteTripConfirmSheet(trip, ctx) {
+function openDeleteTripConfirmSheet(trip, ctx, triggerEl = null) {
   const errorBox = el("div", { className: "ft-alert ft-alert-error hidden", role: "alert" });
   const delBtn = el(
     "button",
@@ -1796,16 +2385,17 @@ function openDeleteTripConfirmSheet(trip, ctx) {
         try {
           await apiDelete(`/api/trips/${trip.id}`);
           ctx.closeSheet();
+          ctx.toastOk(`Đã xóa chuyến "${trip.title}"`);
           ctx.navigate("trips");
         } catch (err) {
-          errorBox.textContent = err.message || "Không thể xóa chuyến đi.";
+          errorBox.textContent = err.message || "Không thể xóa chuyến đi";
           errorBox.classList.remove("hidden");
           delBtn.disabled = false;
         }
       },
     },
     icon("trash", 16),
-    el("span", { text: "Xác nhận xóa vĩnh viễn chuyến đi này" })
+    el("span", { text: "Xác nhận xóa vĩnh viễn chuyến đi" })
   );
 
   const body = el(
@@ -1820,5 +2410,5 @@ function openDeleteTripConfirmSheet(trip, ctx) {
     el("button", { type: "button", className: "ft-btn w-full", onClick: () => ctx.closeSheet() }, el("span", { text: "Giữ lại" }))
   );
 
-  ctx.openSheet("Xóa chuyến đi", body);
+  ctx.openSheet("Xóa chuyến đi", body, triggerEl);
 }

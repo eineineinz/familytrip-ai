@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#111315">
-  <meta name="description" content="FamilyTrip AI — Lập kế hoạch du lịch gia đình gọn nhẹ, tách riêng khung giờ ăn uống/cà phê và địa điểm dự phòng.">
-  <title>FamilyTrip AI — Sổ tay lịch trình gia đình</title>
+  <meta name="description" content="FamilyTrip AI - Lập kế hoạch du lịch gia đình gọn nhẹ, tách riêng khung giờ ăn uống/cà phê và địa điểm dự phòng.">
+  <title>FamilyTrip AI - Sổ tay lịch trình gia đình</title>
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <link rel="apple-touch-icon" href="/static/icon.svg">
@@ -20,7 +20,7 @@
     <div class="ft-skeleton"></div>
   </div>
 
-  <main id="auth-root" class="hidden min-h-dvh flex items-center justify-center px-4 py-10"></main>
+  <main id="auth-root" class="hidden min-h-dvh flex items-center justify-center px-4 py-8"></main>
 
   <div id="app-shell" class="ft-shell hidden">
     <aside id="app-sidebar" class="ft-sidebar" aria-label="Điều hướng chính"></aside>
@@ -31,6 +31,7 @@
   <dialog id="edit-sheet" class="ft-dialog" aria-labelledby="edit-sheet-title"></dialog>
 
   <div id="undo-bar" class="ft-undo-bar hidden" role="status" aria-live="polite"></div>
+  <div id="toast-bar" class="ft-toast-bar hidden" role="alert" aria-live="assertive"></div>
 
   <script type="module" src="/static/js/main.js"></script>
 </body>

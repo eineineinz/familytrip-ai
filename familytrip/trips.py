@@ -539,7 +539,7 @@ def add_trip_item(trip_id: int):
             return jsonify({"error": f"Chuyến đi chỉ có {trip.days} ngày."}), 400
 
         linked_place: Place | None = None
-        source_val = "manual"
+        source_val = parsed.source or "manual"
         if parsed.place_id is not None:
             linked_place = db.get(Place, parsed.place_id)
             if linked_place is None:
@@ -555,10 +555,13 @@ def add_trip_item(trip_id: int):
                     TripItem.item_section == parsed.item_section,
                     TripItem.day_number == effective_day,
                 )
-                .order_by(TripItem.sort_order, TripItem.id)
+                .order_by(TripItem.sort_order, TripItem.start_time, TripItem.id)
             ).all()
         )
-        next_sort_order = (existing_sec_items[-1].sort_order + 1) if existing_sec_items else 1
+        if parsed.sort_order is not None:
+            next_sort_order = parsed.sort_order
+        else:
+            next_sort_order = (existing_sec_items[-1].sort_order + 10) if existing_sec_items else 10
 
         now_str = now_vn_iso()
         new_item = TripItem(
@@ -581,6 +584,18 @@ def add_trip_item(trip_id: int):
             updated_at=now_str,
         )
         db.add(new_item)
+        db.flush()
+
+        # Keep timeline items strictly in chronological clock order unless an explicit restore sort_order was sent
+        if parsed.item_section == "timeline" and parsed.sort_order is None:
+            combined_day = sorted(
+                [*existing_sec_items, new_item],
+                key=lambda x: (x.start_time, x.sort_order, x.id or 0),
+            )
+            for idx_order, day_it in enumerate(combined_day, start=1):
+                day_it.sort_order = idx_order * 10
+                db.add(day_it)
+
         trip.updated_at = now_str
         db.add(trip)
         db.commit()
@@ -763,11 +778,17 @@ def reorder_trip_item(item_id: int):
         if idx is not None:
             swap_idx = idx - 1 if parsed.direction == "up" else idx + 1
             if 0 <= swap_idx < len(day_items):
+                a_item = day_items[idx]
+                b_item = day_items[swap_idx]
+                if target.item_section == "timeline":
+                    a_item.start_time, b_item.start_time = b_item.start_time, a_item.start_time
+                    a_item.end_time, b_item.end_time = b_item.end_time, a_item.end_time
                 day_items[idx], day_items[swap_idx] = day_items[swap_idx], day_items[idx]
 
         now_str = now_vn_iso()
         for new_order, it in enumerate(day_items, start=1):
-            it.sort_order = new_order
+            it.sort_order = new_order * 10
+            it.version = it.version + 1
             it.updated_at = now_str
             db.add(it)
 
@@ -882,6 +903,25 @@ def promote_backup_item(item_id: int):
         trip.updated_at = now_str
 
         db.add(backup_item)
+        db.flush()
+
+        # Re-normalize chronological order on target day when inserted without replacing
+        if parsed.replace_item_id is None:
+            day_all = list(
+                db.exec(
+                    select(TripItem)
+                    .where(
+                        TripItem.trip_id == trip.id,
+                        TripItem.item_section == "timeline",
+                        TripItem.day_number == parsed.day_number,
+                    )
+                ).all()
+            )
+            day_all.sort(key=lambda x: (x.start_time, x.sort_order, x.id or 0))
+            for idx_order, day_it in enumerate(day_all, start=1):
+                day_it.sort_order = idx_order * 10
+                db.add(day_it)
+
         db.add(trip)
         db.commit()
 

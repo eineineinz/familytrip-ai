@@ -28,7 +28,21 @@ colors:
   danger-solid: "#B91C1C"
   danger-hover: "#DC2626"
   danger-on-solid: "#FEF2F2"
+  modal-scrim: "#05070AB8"
+  print-paper: "#FFFFFF"
+  print-slot-bg: "#FAFAFA"
+  print-border: "#D4D4D8"
+  print-rule: "#A1A1AA"
+  print-ink-secondary: "#3F3F46"
+  print-ink-muted: "#52525B"
+  print-accent: "#0F766E"
 typography:
+  page-title:
+    fontFamily: "'Google Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "1.375rem"
+    fontWeight: 500
+    lineHeight: 1.3
+    letterSpacing: "-0.01em"
   headline:
     fontFamily: "'Google Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
     fontSize: "1.25rem"

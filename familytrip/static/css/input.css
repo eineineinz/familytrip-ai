@@ -37,6 +37,7 @@
   --radius-lg: 12px;
   --radius-pill: 9999px;
 
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: "Google Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -75,12 +76,16 @@ body {
   overflow-wrap: break-word;
 }
 
+p {
+  text-wrap: pretty;
+}
+
 .ft-skip-link {
   position: absolute;
   left: -9999px;
   top: 8px;
   z-index: 60;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-radius: var(--radius-md);
   background-color: var(--color-accent);
   color: var(--color-accent-on-solid);
@@ -97,14 +102,14 @@ body {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   scroll-margin-top: 16px;
-  scroll-margin-bottom: 84px;
+  scroll-margin-bottom: 88px;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* App Shell: fixed bottom bar < 900px, fixed 216px sidebar + 2-column workspace >= 900px */
+/* App Shell: fixed 4-tab bottom bar < 900px, fixed 240px sidebar + 2-column workspace >= 900px */
 .ft-shell {
   min-height: 100dvh;
   display: flex;
@@ -137,7 +142,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 4px;
   padding: 6px 4px;
   background: transparent;
   border: none;
@@ -146,8 +151,10 @@ body {
   font-size: 0.75rem;
   font-weight: 400;
   line-height: 1.25;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
+  transition: color 150ms var(--ease-calm);
 }
 
 .ft-bottom-btn:hover {
@@ -162,9 +169,9 @@ body {
 .ft-main {
   flex: 1 1 auto;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 16px 84px;
+  padding: 16px 16px 88px;
 }
 
 .ft-two-col {
@@ -172,6 +179,19 @@ body {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+}
+
+.ft-auth-grid {
+  width: 100%;
+  max-width: 400px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+
+.ft-auth-preview {
+  display: none;
 }
 
 .ft-mobile-only {
@@ -191,7 +211,7 @@ body {
     position: sticky;
     top: 0;
     height: 100dvh;
-    width: 216px;
+    width: 240px;
     flex-shrink: 0;
     display: flex;
     flex-direction: column;
@@ -202,35 +222,41 @@ body {
   }
 
   .ft-main {
-    padding: 24px 28px 40px;
+    padding: 24px 28px 48px;
   }
 
   .ft-two-col {
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-    gap: 20px;
+    gap: 24px;
   }
 
   .ft-two-col-library {
     grid-template-columns: 320px minmax(0, 1fr);
-    gap: 20px;
+    gap: 24px;
+  }
+
+  .ft-auth-grid {
+    max-width: 920px;
+    grid-template-columns: 380px minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .ft-auth-preview {
+    display: block;
   }
 
   .ft-mobile-only {
     display: none !important;
   }
-
-  .ft-desktop-visible {
-    display: block !important;
-  }
 }
 
 .ft-side-btn {
   width: 100%;
-  min-height: 38px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: transparent;
@@ -239,27 +265,41 @@ body {
   font-size: 0.9375rem;
   font-weight: 400;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
+  transition: background-color 150ms var(--ease-calm), color 150ms var(--ease-calm), border-color 150ms var(--ease-calm);
 }
 
 .ft-side-btn:hover {
-  background-color: var(--color-surface-hover);
+  background-color: var(--color-surface);
+  color: var(--color-ink-primary);
 }
 
 .ft-side-btn[aria-current="page"] {
-  background-color: var(--color-accent-soft);
-  border-color: var(--color-accent);
-  color: var(--color-accent-hover);
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+  color: var(--color-ink-primary);
   font-weight: 500;
 }
 
 /* Typography helpers aligned strictly to DESIGN.md scale */
+.ft-page-title,
 .ft-h1,
 .ft-h2,
 .ft-h3 {
   min-width: 0;
   overflow-wrap: break-word;
+}
+
+.ft-page-title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  color: var(--color-ink-primary);
 }
 
 .ft-h1 {
@@ -292,19 +332,19 @@ body {
 .ft-muted {
   color: var(--color-ink-muted);
   font-size: 0.8125rem;
+  text-wrap: pretty;
 }
 
-/* Flat Sheet Containers & Rows (zero shadows, 1px hairline borders) */
+/* Flat Sheet Containers & Rows (zero shadows, zero nested cards, 1px hairline borders) */
 .ft-panel {
   background-color: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
 }
 
-.ft-panel-subtle {
-  background-color: var(--color-neutral-subtle);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
+.ft-divider-strip {
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: 12px;
 }
 
 .ft-panel-header {
@@ -329,7 +369,8 @@ body {
   background-color: var(--color-surface);
 }
 
-.ft-row:last-child {
+.ft-row:last-child,
+.ft-row-slot:last-child {
   border-bottom: none;
 }
 
@@ -344,12 +385,78 @@ body {
   text-decoration: line-through;
 }
 
+/* Signature Detail: Vertical Time Rail (solid dot for fixed stops, dashed ring for open meal/coffee slots) */
+.ft-rail {
+  position: relative;
+  width: 16px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+  padding-top: 6px;
+}
+
+.ft-rail::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: -16px;
+  width: 1px;
+  background-color: var(--color-border-subtle);
+}
+
+.ft-row:last-child .ft-rail::after,
+.ft-row-slot:last-child .ft-rail::after {
+  display: none;
+}
+
+.ft-rail-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent);
+  flex-shrink: 0;
+  z-index: 1;
+}
+
+.ft-rail-dot-slot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  border: 1.5px dashed var(--color-ink-muted);
+  background-color: var(--color-slot-bg);
+  flex-shrink: 0;
+  z-index: 1;
+}
+
+/* Moment: Subtle 1-accent progress bar for Budget & Food Checklist */
+.ft-progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-neutral-subtle);
+  overflow: hidden;
+}
+
+.ft-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-accent);
+  transition: transform 200ms var(--ease-calm);
+  transform-origin: left center;
+}
+
+.ft-progress-fill-warn {
+  background-color: var(--color-status-warn-ink);
+}
+
 /* Buttons */
 .ft-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 38px;
   padding: 8px 12px;
   border-radius: var(--radius-md);
@@ -363,15 +470,19 @@ body {
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+  transition: background-color 150ms var(--ease-calm), border-color 150ms var(--ease-calm), transform 120ms var(--ease-calm);
 }
 
 .ft-btn:hover:not(:disabled) {
   background-color: var(--color-surface-hover);
 }
 
+.ft-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
 .ft-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
@@ -390,6 +501,16 @@ body {
   border-color: var(--color-accent-hover);
 }
 
+.ft-btn-subtle {
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+  color: var(--color-ink-primary);
+}
+
+.ft-btn-subtle:hover:not(:disabled) {
+  background-color: var(--color-surface-elevated);
+}
+
 .ft-btn-danger {
   background-color: var(--color-danger-solid);
   border-color: var(--color-danger-solid);
@@ -406,6 +527,14 @@ body {
   padding: 4px 10px;
   font-size: 0.75rem;
   font-weight: 400;
+}
+
+@media (max-width: 899px) {
+  .ft-btn-sm {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 0.8125rem;
+  }
 }
 
 /* Form Controls */
@@ -464,10 +593,71 @@ body {
   border-color: var(--color-accent);
 }
 
-/* Chips & Tabs */
+/* Segmented Controls (outer 8px, padding 4px -> inner 4px nested radius; quiet surface step, not neon pill) */
+.ft-seg-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-subtle);
+  background-color: var(--color-neutral-subtle);
+  margin: 0;
+  list-style: none;
+}
+
+.ft-seg-btn {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 150ms var(--ease-calm), color 150ms var(--ease-calm);
+}
+
+.ft-seg-btn:hover:not(:disabled) {
+  color: var(--color-ink-primary);
+}
+
+.ft-seg-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ft-seg-btn[aria-selected="true"],
+.ft-seg-btn[aria-current="step"],
+.ft-seg-btn.is-active {
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+  color: var(--color-ink-primary);
+  font-weight: 500;
+}
+
+/* Filter Chips & Wrapping Filter Bar (zero horizontal overflow or clipped labels) */
+.ft-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .ft-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: 32px;
   padding: 6px 12px;
@@ -481,29 +671,30 @@ body {
   cursor: pointer;
   white-space: nowrap;
   touch-action: manipulation;
+  transition: background-color 150ms var(--ease-calm), border-color 150ms var(--ease-calm), color 150ms var(--ease-calm);
+}
+
+@media (max-width: 899px) {
+  .ft-chip {
+    min-height: 38px;
+  }
 }
 
 .ft-chip:hover {
   background-color: var(--color-surface-hover);
+  color: var(--color-ink-primary);
 }
 
+.ft-chip[aria-checked="true"],
 .ft-chip[aria-pressed="true"],
 .ft-chip.is-active {
-  background-color: var(--color-accent-soft);
-  border-color: var(--color-accent);
-  color: var(--color-accent-hover);
+  background-color: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+  color: var(--color-ink-primary);
   font-weight: 500;
 }
 
-.ft-tabs-bar {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: thin;
-}
-
-/* Badges */
+/* Badges (reserved strictly for status/exception alerts, not routine metadata) */
 .ft-badge {
   display: inline-flex;
   align-items: center;
@@ -538,7 +729,7 @@ body {
 
 /* Status & Alert Boxes */
 .ft-alert {
-  padding: 10px 12px;
+  padding: 12px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border-subtle);
   background-color: var(--color-neutral-subtle);
@@ -563,11 +754,31 @@ body {
   color: var(--color-status-ok-ink);
 }
 
-/* Sheet Checkbox */
+/* Sheet Checkbox with 40x40px expanded thumb touch target */
+.ft-check-hit {
+  width: 36px;
+  height: 36px;
+  margin: -6px 0 -6px -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (max-width: 899px) {
+  .ft-check-hit {
+    width: 40px;
+    height: 40px;
+    margin: -8px 0 -8px -10px;
+  }
+}
+
 .ft-check {
   width: 18px;
   height: 18px;
-  margin: 2px 0 0;
+  margin: 0;
   flex-shrink: 0;
   cursor: pointer;
   touch-action: manipulation;
@@ -589,6 +800,21 @@ body {
   overscroll-behavior: contain;
 }
 
+.ft-dialog[open] {
+  animation: ft-sheet-enter 180ms var(--ease-calm);
+}
+
+@keyframes ft-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .ft-dialog::backdrop {
   background-color: var(--color-backdrop);
 }
@@ -601,12 +827,12 @@ body {
   }
 }
 
-/* 5-Second Undo Bar */
-.ft-undo-bar {
+/* 8-Second Undo Bar & Separate Toast Bar (never clobber each other) */
+.ft-undo-bar,
+.ft-toast-bar {
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: 68px;
   z-index: 40;
   max-width: 460px;
   margin: 0 auto;
@@ -614,12 +840,33 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 12px 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--color-border-strong);
   background-color: var(--color-surface-elevated);
   color: var(--color-ink-primary);
   font-size: 0.8125rem;
+}
+
+.ft-undo-bar {
+  bottom: 68px;
+}
+
+.ft-toast-bar {
+  top: 16px;
+  z-index: 45;
+}
+
+.ft-toast-error {
+  background-color: var(--color-status-error-bg);
+  border-color: var(--color-status-error-border);
+  color: var(--color-status-error-ink);
+}
+
+.ft-toast-ok {
+  background-color: var(--color-status-ok-bg);
+  border-color: var(--color-status-ok-border);
+  color: var(--color-status-ok-ink);
 }
 
 @media (min-width: 900px) {
@@ -636,18 +883,63 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  html {
+    scroll-behavior: auto;
+  }
+
+  .ft-dialog[open] {
+    animation: none;
+  }
+
+  .ft-btn,
+  .ft-progress-fill {
+    transition: background-color 120ms linear, border-color 120ms linear, color 120ms linear;
+  }
+
+  .ft-btn:active:not(:disabled) {
+    transform: none;
   }
 }
 
 @media (max-width: 899px) {
   .ft-mobile-inactive {
     display: none !important;
+  }
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+    --color-neutral-bg: #FFFFFF;
+    --color-neutral-subtle: #F4F4F5;
+    --color-surface: #FFFFFF;
+    --color-slot-bg: #FAFAFA;
+    --color-border-subtle: #D4D4D8;
+    --color-border-strong: #A1A1AA;
+    --color-ink-primary: #18181B;
+    --color-ink-secondary: #3F3F46;
+    --color-ink-muted: #52525B;
+    --color-accent: #0F766E;
+  }
+
+  .ft-sidebar,
+  .ft-bottom-nav,
+  .ft-no-print,
+  .ft-btn,
+  .ft-seg-bar,
+  .ft-filter-bar,
+  .ft-undo-bar,
+  .ft-toast-bar {
+    display: none !important;
+  }
+
+  .ft-mobile-inactive {
+    display: block !important;
+  }
+
+  .ft-main {
+    padding: 0;
+    max-width: 100%;
   }
 }
 

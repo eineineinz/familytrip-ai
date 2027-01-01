@@ -165,6 +165,8 @@ class TripItemCreateInput(BaseModel):
     notes: str | None = Field(default=None, max_length=1500)
     travel_note: str | None = Field(default=None, max_length=500)
     is_checked: bool = False
+    source: ItemSource | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=100_000)
 
     @model_validator(mode="after")
     def _check_time_range(self) -> TripItemCreateInput:

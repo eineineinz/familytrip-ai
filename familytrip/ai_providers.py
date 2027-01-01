@@ -149,7 +149,7 @@ class TavilySearchProvider:
         if resp.status_code in (429, 432):
             raise QuotaExhaustedError(
                 "Đã hết hạn mức tìm kiếm miễn phí của Tavily (HTTP "
-                f"{resp.status_code}). Tiến độ chuyến đi đã được giữ lại — vui lòng thử lại sau ít phút "
+                f"{resp.status_code}). Tiến độ chuyến đi đã được giữ lại, vui lòng thử lại sau ít phút "
                 "hoặc kiểm tra hạn mức tháng."
             )
         if resp.status_code in (401, 403):
@@ -261,7 +261,7 @@ class GeminiStructuredProvider:
             if status_code == 429 or exc_name == "RateLimitError" or "RESOURCE_EXHAUSTED" in exc_upper:
                 raise QuotaExhaustedError(
                     "Đã chạm giới hạn hạn mức miễn phí của Gemini API (HTTP 429). "
-                    "Tiến độ chuyến đi đã được giữ lại — vui lòng đợi khoảng 1–2 phút rồi bấm Tiếp tục/Thử lại "
+                    "Tiến độ chuyến đi đã được giữ lại, vui lòng đợi khoảng 1-2 phút rồi bấm Tiếp tục/Thử lại "
                     "(hoặc thử lại vào ngày mai nếu đã hết hạn mức ngày)."
                 ) from exc
             if isinstance(exc, TimeoutError) or "timeout" in exc_name.lower():
