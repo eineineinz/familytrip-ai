@@ -111,30 +111,18 @@ def test_session_cookie_flags_and_origin_enforcement(tmp_path: Path):
         engine.dispose()
 
 
-def test_login_lockout_after_5_failed_attempts_and_unlock_after_15_minutes(phase2_env):
+def test_repeated_wrong_passwords_never_lock_account(phase2_env):
+    """Verify repeated wrong password attempts always return 401 without locking the account."""
     app = phase2_env["app"]
-    clock_ref = phase2_env["clock_ref"]
     client = app.test_client()
 
-    # 5 failed logins within 15 minutes -> 401 each
-    for _ in range(5):
+    for _ in range(7):
         r = _login(client, "admin", "WrongPassword123")
         assert r.status_code == 401
 
-    # 6th attempt within 15 minutes MUST be locked (429) even with the CORRECT password
-    locked_res = _login(client, "admin", "AdminPassword2027!")
-    assert locked_res.status_code == 429
-    assert "tạm khóa" in locked_res.get_json()["error"].lower()
-
-    # Advance 10 minutes (still within 15-minute window) -> still locked
-    clock_ref[0] = clock_ref[0] + timedelta(minutes=10)
-    assert _login(client, "admin", "AdminPassword2027!").status_code == 429
-
-    # Advance past 15 minutes total (16 minutes) -> lock expires automatically
-    clock_ref[0] = clock_ref[0] + timedelta(minutes=6)
-    unlocked_res = _login(client, "admin", "AdminPassword2027!")
-    assert unlocked_res.status_code == 200
-    assert unlocked_res.get_json()["user"]["username"] == "admin"
+    ok_res = _login(client, "admin", "AdminPassword2027!")
+    assert ok_res.status_code == 200
+    assert ok_res.get_json()["user"]["username"] == "admin"
 
 
 def test_permissions_member_vs_admin_and_deleting_user_keeps_trips(phase2_env):

@@ -11,7 +11,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import func, select
 
-from familytrip.auth import admin_required, clear_login_attempts, load_authenticated_user, serialize_user
+from familytrip.auth import admin_required, load_authenticated_user, serialize_user
 from familytrip.backup import BackupError, create_sqlite_backup
 from familytrip.config import AppSettings
 from familytrip.db import get_session
@@ -131,9 +131,6 @@ def update_user(user_id: int):
     assert acting_admin is not None
 
     engine = _get_engine()
-    password_was_reset = False
-    target_username = ""
-
     with get_session(engine) as db:
         target = db.get(User, user_id)
         if target is None:
@@ -170,16 +167,11 @@ def update_user(user_id: int):
                 target.password_hash = hash_password(parsed.password)
             except PasswordPolicyError as exc:
                 return jsonify({"error": str(exc)}), 400
-            password_was_reset = True
-            target_username = target.username
 
         db.add(target)
         db.commit()
         db.refresh(target)
         serialized = serialize_user(target)
-
-    if password_was_reset and target_username:
-        clear_login_attempts(engine, target_username)
 
     return jsonify({"user": serialized}), 200
 
@@ -201,11 +193,9 @@ def delete_user(user_id: int):
         if target.role == "admin" and target.is_active and _count_active_admins(db) <= 1:
             return jsonify({"error": "Không thể xóa quản trị viên đang hoạt động cuối cùng."}), 400
 
-        username = target.username
         db.delete(target)
         db.commit()
 
-    clear_login_attempts(engine, username)
     return jsonify({"ok": True}), 200
 
 

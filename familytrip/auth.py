@@ -1,27 +1,22 @@
-"""Authentication, session management, 15-minute login lockout, and password changes."""
+"""Authentication, session management, self-registration, and password changes."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 from functools import wraps
 import hashlib
-import math
 from typing import Any, Callable
 
 from flask import Blueprint, current_app, g, jsonify, request, session
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import delete, func, select
+from sqlmodel import func, select
 
 from familytrip.db import get_session
-from familytrip.models import LoginAttempt, User
+from familytrip.models import User
 from familytrip.security import PasswordPolicyError, hash_password, verify_password
 from familytrip.seed_admin import normalize_username
-from familytrip.text_utils import VN_TZ, now_vn, now_vn_iso
-
-LOCKOUT_MAX_ATTEMPTS = 5
-LOCKOUT_WINDOW_MINUTES = 15
+from familytrip.text_utils import now_vn_iso
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
@@ -45,14 +40,6 @@ class ChangePasswordInput(BaseModel):
 
     current_password: str
     new_password: str
-
-
-def _current_time() -> datetime:
-    """Return current time in Asia/Ho_Chi_Minh (overridable via app.extensions['clock'] in tests)."""
-    clock_fn = current_app.extensions.get("clock")
-    if callable(clock_fn):
-        return clock_fn()
-    return now_vn()
 
 
 def _password_fingerprint(password_hash: str) -> str:
@@ -129,63 +116,6 @@ def admin_required(view_fn: Callable[..., Any]) -> Callable[..., Any]:
     return _wrapped
 
 
-def clear_login_attempts(engine: Engine, normalized_username: str) -> None:
-    """Clear all recorded failed login attempts for `normalized_username`."""
-    with get_session(engine) as db:
-        db.exec(
-            delete(LoginAttempt).where(LoginAttempt.normalized_username == normalized_username)
-        )
-        db.commit()
-
-
-def _check_lockout_and_prune(
-    engine: Engine,
-    normalized_username: str,
-    now_dt: datetime,
-) -> tuple[bool, int]:
-    """Prune expired attempts (>15m) and return (is_locked, remaining_minutes)."""
-    cutoff = now_dt - timedelta(minutes=LOCKOUT_WINDOW_MINUTES)
-    recent_times: list[datetime] = []
-
-    with get_session(engine) as db:
-        attempts = db.exec(
-            select(LoginAttempt).where(LoginAttempt.normalized_username == normalized_username)
-        ).all()
-        for item in attempts:
-            try:
-                ts = datetime.fromisoformat(item.attempted_at)
-                if ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=VN_TZ)
-            except ValueError:
-                db.delete(item)
-                continue
-            if ts < cutoff:
-                db.delete(item)
-            else:
-                recent_times.append(ts)
-        db.commit()
-
-    if len(recent_times) < LOCKOUT_MAX_ATTEMPTS:
-        return False, 0
-
-    oldest_recent = min(recent_times)
-    unlock_at = oldest_recent + timedelta(minutes=LOCKOUT_WINDOW_MINUTES)
-    remaining_seconds = max(1.0, (unlock_at - now_dt).total_seconds())
-    remaining_minutes = max(1, int(math.ceil(remaining_seconds / 60.0)))
-    return True, remaining_minutes
-
-
-def _record_failed_attempt(engine: Engine, normalized_username: str, now_dt: datetime) -> None:
-    with get_session(engine) as db:
-        db.add(
-            LoginAttempt(
-                normalized_username=normalized_username,
-                attempted_at=now_dt.isoformat(timespec="seconds"),
-            )
-        )
-        db.commit()
-
-
 @auth_bp.post("/login")
 def login():
     body = request.get_json(silent=True)
@@ -203,30 +133,12 @@ def login():
         return jsonify({"error": "Tên đăng nhập không hợp lệ."}), 400
 
     engine = _get_engine()
-    now_dt = _current_time()
-
-    is_locked, remaining_minutes = _check_lockout_and_prune(engine, norm_username, now_dt)
-    if is_locked:
-        return (
-            jsonify(
-                {
-                    "error": (
-                        f"Tài khoản tạm khóa do nhập sai mật khẩu quá {LOCKOUT_MAX_ATTEMPTS} lần. "
-                        f"Vui lòng thử lại sau {remaining_minutes} phút."
-                    )
-                }
-            ),
-            429,
-        )
-
     with get_session(engine) as db:
         user = db.exec(select(User).where(User.username == norm_username)).first()
 
     if user is None or not user.is_active or not verify_password(parsed.password, user.password_hash):
-        _record_failed_attempt(engine, norm_username, now_dt)
         return jsonify({"error": "Tên đăng nhập hoặc mật khẩu không đúng."}), 401
 
-    clear_login_attempts(engine, norm_username)
     session.clear()
     session.permanent = True
     session["user_id"] = user.id
@@ -303,7 +215,6 @@ def register():
         serialized = serialize_user(new_user)
         new_user_id = new_user.id
 
-    clear_login_attempts(engine, norm_username)
     session.clear()
     session.permanent = True
     session["user_id"] = new_user_id

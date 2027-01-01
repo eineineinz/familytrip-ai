@@ -359,7 +359,7 @@ function openResetUserSheet(targetUser, isSelf, ctx, onSaved) {
       el("div", null, el("label", { className: "ft-label", for: "eu-dname", text: "Tên hiển thị" }), Object.assign(dnameInput, { id: "eu-dname" })),
       el("div", null, el("label", { className: "ft-label", for: "eu-role", text: "Vai trò" }), Object.assign(roleSelect, { id: "eu-role" })),
       el("label", { className: "flex items-center gap-2 text-sm cursor-pointer", for: "eu-active" }, activeCheck, el("span", { text: "Tài khoản đang hoạt động" })),
-      el("div", null, el("label", { className: "ft-label", for: "eu-pw", text: "Đặt lại mật khẩu mới (cũng mở khóa nếu đang bị khóa 15 phút)" }), Object.assign(newPwInput, { id: "eu-pw" })),
+      el("div", null, el("label", { className: "ft-label", for: "eu-pw", text: "Đặt lại mật khẩu mới" }), Object.assign(newPwInput, { id: "eu-pw" })),
       saveBtn,
       el("button", { type: "button", className: "ft-btn w-full", onClick: () => ctx.closeSheet() }, el("span", { text: "Đóng" }))
     )
