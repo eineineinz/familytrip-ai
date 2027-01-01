@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FamilyTrip AI — Kiểm tra Giai đoạn 0</title>
+  <style>
+    :root {
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --text: #18181B;
+      --muted: #52525B;
+      --border: #D4D4D8;
+      --accent: #0F766E;
+      --accent-hover: #115E59;
+      --accent-text: #FFFFFF;
+      --ok-bg: #F0FDF4;
+      --ok-border: #86EFAC;
+      --ok-text: #14532D;
+      --warn-bg: #FEF2F2;
+      --warn-border: #FCA5A5;
+      --warn-text: #7F1D1D;
+      --note-bg: #F4F4F5;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 17px;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 680px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.5rem;
+      line-height: 1.3;
+      margin: 0 0 8px;
+    }
+    h2 {
+      font-size: 1.15rem;
+      margin: 0 0 12px;
+    }
+    p {
+      margin: 0 0 16px;
+      color: var(--muted);
+    }
+    .card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .privacy-note {
+      background-color: var(--note-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      font-size: 0.95rem;
+      color: var(--text);
+    }
+    .kv-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .kv-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .kv-list li:last-child {
+      border-bottom: none;
+    }
+    .kv-label {
+      color: var(--muted);
+    }
+    .kv-value {
+      font-weight: 600;
+      text-align: right;
+      word-break: break-word;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 20px;
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--accent-text);
+      background-color: var(--accent);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .btn:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status-box {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background-color: var(--bg);
+    }
+    .status-box.ok {
+      background-color: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-text);
+    }
+    .status-box.error {
+      background-color: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+    .hidden {
+      display: none;
+    }
+    a.source-link {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: underline;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header style="margin-bottom: 20px;">
+      <h1>FamilyTrip AI — Giai đoạn 0 (Kiểm tra rủi ro)</h1>
+      <p>Xác minh Flask WSGI trên PythonAnywhere, kết nối tìm kiếm Tavily và Gemini Structured Outputs (gói miễn phí).</p>
+    </header>
+
+    <div class="privacy-note" role="note">
+      Lưu ý quyền riêng tư: Gói Gemini miễn phí có thể sử dụng nội dung gửi lên để cải thiện sản phẩm của Google. Hệ thống không gửi họ tên hay thông tin định danh cá nhân của thành viên gia đình.
+    </div>
+
+    <section class="card" aria-labelledby="env-heading">
+      <h2 id="env-heading">1. Trạng thái máy chủ Flask</h2>
+      <ul class="kv-list">
+        <li>
+          <span class="kv-label">Phiên bản Python</span>
+          <span class="kv-value">{{ python_version }}</span>
+        </li>
+        <li>
+          <span class="kv-label">Phiên bản SQLite</span>
+          <span class="kv-value">{{ sqlite_version }}</span>
+        </li>
+        <li>
+          <span class="kv-label">Giờ máy chủ (Việt Nam)</span>
+          <span class="kv-value">{{ now_vn }}</span>
+        </li>
+        <li>
+          <span class="kv-label">Mô hình Gemini</span>
+          <span class="kv-value">{{ gemini_model }}</span>
+        </li>
+        <li>
+          <span class="kv-label">Khóa GEMINI_API_KEY</span>
+          <span class="kv-value">{% if gemini_key_configured %}Đã cấu hình{% else %}Chưa cấu hình{% endif %}</span>
+        </li>
+        <li>
+          <span class="kv-label">Khóa TAVILY_API_KEY</span>
+          <span class="kv-value">{% if tavily_key_configured %}Đã cấu hình{% else %}Chưa cấu hình{% endif %}</span>
+        </li>
+        <li>
+          <span class="kv-label">Proxy mạng ra ngoài</span>
+          <span class="kv-value">{% if proxy_configured %}Đang bật (PythonAnywhere){% else %}Kết nối trực tiếp{% endif %}</span>
+        </li>
+      </ul>
+      {% if model_error %}
+      <div class="status-box error" role="alert">{{ model_error }}</div>
+      {% endif %}
+    </section>
+
+    <section class="card" aria-labelledby="ai-heading">
+      <h2 id="ai-heading">2. Kiểm tra kết nối Tavily + Gemini Structured Output</h2>
+      <p>Thực hiện 1 lượt tìm kiếm Tavily (độ sâu cơ bản) về Vườn hoa thành phố Đà Lạt, sau đó gọi Gemini tạo JSON theo lược đồ nghiêm ngặt và đối chiếu URL nguồn.</p>
+
+      <button id="run-spike-btn" type="button" class="btn" {% if not ready_to_run %}disabled{% endif %}>
+        Chạy kiểm chứng Tavily + Gemini ngay
+      </button>
+
+      {% if not ready_to_run %}
+      <div class="status-box error" role="status">
+        Vui lòng cấu hình đủ GEMINI_API_KEY và TAVILY_API_KEY hợp lệ trong tệp môi trường (.env) trước khi chạy thử.
+      </div>
+      {% endif %}
+
+      <div id="spike-status" class="status-box hidden" role="status" aria-live="polite"></div>
+
+      <div id="spike-result" class="card hidden" style="margin-top: 16px; margin-bottom: 0;">
+        <h2>Kết quả kiểm chứng & Thời gian phản hồi</h2>
+        <ul class="kv-list">
+          <li><span class="kv-label">Mô hình Gemini</span><span id="res-model" class="kv-value"></span></li>
+          <li><span class="kv-label">Số kết quả từ Tavily</span><span id="res-hits" class="kv-value"></span></li>
+          <li><span class="kv-label">Thời gian gọi Tavily</span><span id="res-tavily-time" class="kv-value"></span></li>
+          <li><span class="kv-label">Thời gian gọi Gemini</span><span id="res-gemini-time" class="kv-value"></span></li>
+          <li><span class="kv-label">Tổng thời gian</span><span id="res-total-time" class="kv-value"></span></li>
+          <li><span class="kv-label">Đối chiếu URL thuộc Tavily</span><span id="res-url-match" class="kv-value"></span></li>
+          <li><span class="kv-label">Địa điểm</span><span id="res-name" class="kv-value"></span></li>
+          <li><span class="kv-label">Tỉnh / Khu vực</span><span id="res-region" class="kv-value"></span></li>
+          <li><span class="kv-label">Địa chỉ</span><span id="res-address" class="kv-value"></span></li>
+          <li><span class="kv-label">Giờ mở cửa</span><span id="res-hours" class="kv-value"></span></li>
+          <li><span class="kv-label">Ghi chú gia đình</span><span id="res-notes" class="kv-value"></span></li>
+          <li>
+            <span class="kv-label">Nguồn trích dẫn (Chưa kiểm chứng)</span>
+            <span class="kv-value">
+              <a id="res-link" class="source-link hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
+              <span id="res-no-link" class="hidden">Không có liên kết hợp lệ</span>
+            </span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    const runBtn = document.getElementById("run-spike-btn");
+    const statusBox = document.getElementById("spike-status");
+    const resultCard = document.getElementById("spike-result");
+
+    function setStatus(message, tone = "neutral") {
+      statusBox.classList.remove("hidden", "ok", "error");
+      if (tone === "ok") statusBox.classList.add("ok");
+      if (tone === "error") statusBox.classList.add("error");
+      statusBox.textContent = message;
+    }
+
+    function isSafeHttpUrl(rawUrl) {
+      if (!rawUrl || typeof rawUrl !== "string") return false;
+      try {
+        const parsed = new URL(rawUrl);
+        return parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    }
+
+    function renderResult(payload) {
+      const data = payload.data || {};
+      document.getElementById("res-model").textContent = payload.model || "";
+      document.getElementById("res-hits").textContent = `${payload.tavily_results_count ?? 0} kết quả (1 lượt tìm)`;
+      document.getElementById("res-tavily-time").textContent = `${payload.tavily_duration_seconds ?? 0} giây`;
+      document.getElementById("res-gemini-time").textContent = `${payload.gemini_duration_seconds ?? 0} giây`;
+      document.getElementById("res-total-time").textContent = `${payload.total_duration_seconds ?? 0} giây`;
+      document.getElementById("res-url-match").textContent = payload.source_url_matched_tavily
+        ? "Hợp lệ (khớp trực tiếp URL Tavily)"
+        : "Đã gán lại về URL Tavily đầu tiên";
+      document.getElementById("res-name").textContent = data.place_name || "";
+      const regionParts = [data.area, data.province].filter(Boolean);
+      document.getElementById("res-region").textContent = regionParts.join(", ");
+      document.getElementById("res-address").textContent = data.address || "";
+      document.getElementById("res-hours").textContent = data.opening_hours || "";
+      document.getElementById("res-notes").textContent = data.notes_vi || "";
+
+      const linkEl = document.getElementById("res-link");
+      const noLinkEl = document.getElementById("res-no-link");
+      const candidateUrl = data.source_url || "";
+
+      if (isSafeHttpUrl(candidateUrl)) {
+        linkEl.href = candidateUrl;
+        linkEl.textContent = candidateUrl;
+        linkEl.classList.remove("hidden");
+        noLinkEl.classList.add("hidden");
+      } else {
+        linkEl.removeAttribute("href");
+        linkEl.textContent = "";
+        linkEl.classList.add("hidden");
+        noLinkEl.classList.remove("hidden");
+      }
+
+      resultCard.classList.remove("hidden");
+    }
+
+    if (runBtn) {
+      runBtn.addEventListener("click", async () => {
+        runBtn.disabled = true;
+        resultCard.classList.add("hidden");
+        setStatus("Đang gọi api.tavily.com và máy chủ Gemini (tối đa 120 giây)...");
+
+        try {
+          const resp = await fetch("/api/spike/run", {
+            method: "POST",
+            headers: {
+              "Accept": "application/json",
+              "Content-Type": "application/json"
+            },
+            body: "{}"
+          });
+          const body = await resp.json();
+          if (!resp.ok) {
+            throw new Error(body.error || "Không thể hoàn tất kiểm tra Giai đoạn 0.");
+          }
+          setStatus(
+            `Kiểm chứng thành công! Tavily: ${body.tavily_duration_seconds}s · Gemini: ${body.gemini_duration_seconds}s · Tổng: ${body.total_duration_seconds}s.`,
+            "ok"
+          );
+          renderResult(body);
+        } catch (err) {
+          setStatus(err instanceof Error ? err.message : "Đã xảy ra lỗi không xác định.", "error");
+        } finally {
+          runBtn.disabled = false;
+        }
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# Virtual environment, local CLI tools, and Python bytecode
+.venv/
+venv/
+.tools/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets and local environment files (NEVER commit)
+.env
+.env.*
+!.env.example
+.pa_*.sh
+
+# SQLite databases, journals, and backups (NEVER commit)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+/data/
+/backups/
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FamilyTrip AI — Nền tảng hệ thống</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: #FAF9F6;
+      color: #18181B;
+      font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+      font-size: 17px;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+      background: #FFFFFF;
+      border: 1px solid #D4D4D8;
+      border-radius: 10px;
+      padding: 20px;
+    }
+    h1 {
+      font-size: 1.4rem;
+      margin: 0 0 8px;
+    }
+    ul {
+      list-style: none;
+      margin: 16px 0 0;
+      padding: 0;
+    }
+    li {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid #E4E4E7;
+    }
+    li:last-child {
+      border-bottom: none;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>FamilyTrip AI — Giai đoạn 1 (Nền tảng & Cơ sở dữ liệu)</h1>
+    <p>Máy chủ Flask và cơ sở dữ liệu SQLite đã sẵn sàng.</p>
+    <ul>
+      <li><span>Chế độ nhật ký SQLite</span><strong>{{ journal_mode }}</strong></li>
+      <li><span>Phiên bản lược đồ (user_version)</span><strong>v{{ schema_version }}</strong></li>
+      <li><span>Danh mục tỉnh/thành Việt Nam</span><strong>{{ provinces_count }} đơn vị</strong></li>
+      <li><span>Số tài khoản</span><strong>{{ users_count }}</strong></li>
+      <li><span>Số địa điểm trong kho</span><strong>{{ places_count }}</strong></li>
+      <li><span>Số chuyến đi</span><strong>{{ trips_count }}</strong></li>
+      <li><span>Giờ máy chủ</span><strong>{{ server_time }}</strong></li>
+    </ul>
+  </main>
+</body>
+</html>
