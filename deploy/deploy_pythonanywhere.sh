@@ -11,7 +11,11 @@ PROJECT_DIR="${PA_HOME}/familytrip-ai"
 DATA_DIR="${PA_HOME}/familytrip-data"
 BACKUP_DIR="${PA_HOME}/familytrip-backups"
 ENV_FILE="${PA_HOME}/.familytrip.env"
-WSGI_TARGET="/var/www/${PA_USER}_pythonanywhere_com_wsgi.py"
+if [ -f "/var/www/${PA_USER}_eu_pythonanywhere_com_wsgi.py" ]; then
+    WSGI_TARGET="/var/www/${PA_USER}_eu_pythonanywhere_com_wsgi.py"
+else
+    WSGI_TARGET="/var/www/${PA_USER}_pythonanywhere_com_wsgi.py"
+fi
 
 echo "==> [1/5] Preparing private data, backup directories, and ~/.familytrip.env..."
 mkdir -p "${DATA_DIR}" "${BACKUP_DIR}"
