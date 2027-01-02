@@ -9,6 +9,8 @@
   <link rel="manifest" href="/static/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
   <link rel="apple-touch-icon" href="/static/icon.svg">
+  <link rel="preload" href="/static/fonts/google-sans-vietnamese-1.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/google-sans-latin-3.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
@@ -31,7 +33,7 @@
   <dialog id="edit-sheet" class="ft-dialog" aria-labelledby="edit-sheet-title"></dialog>
 
   <div id="undo-bar" class="ft-undo-bar hidden" role="status" aria-live="polite"></div>
-  <div id="toast-bar" class="ft-toast-bar hidden" role="alert" aria-live="assertive"></div>
+  <div id="toast-bar" class="ft-toast-bar hidden" role="status" aria-live="polite"></div>
 
   <script type="module" src="/static/js/main.js"></script>
 </body>

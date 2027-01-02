@@ -9,6 +9,8 @@ import {
   formatVnd,
   icon,
   safeHttpUrl,
+  setButtonBusy,
+  wireRadioGroupKeys,
 } from "./dom.js";
 
 const VEG_LABELS = {
@@ -104,12 +106,15 @@ export async function renderLibraryScreen(container, ctx, initialState = {}) {
 
   const resultsHolder = el("div");
   const statusHelper = el("p", {
-    className: "ft-muted m-0 hidden",
+    className: `ft-muted m-0 ${filters.status === "unverified" ? "" : "hidden"}`,
     text: "Địa điểm AI tìm từ web được gắn nhãn Chưa kiểm chứng. Sau khi gia đình xác nhận thực tế, bấm Duyệt tin cậy để AI ưu tiên cho chuyến sau.",
   });
 
   async function refreshResultsInPlace(patch = {}) {
     Object.assign(filters, patch);
+    if (ctx.syncLibraryFilters) {
+      ctx.syncLibraryFilters(filters);
+    }
     statusHelper.classList.toggle("hidden", filters.status !== "unverified");
     try {
       currentPlaces = await fetchFilteredPlaces();
@@ -171,7 +176,7 @@ export async function renderLibraryScreen(container, ctx, initialState = {}) {
       ordered.sort((a, b) => (a.id === highlightedPlaceId ? -1 : b.id === highlightedPlaceId ? 1 : 0));
     }
 
-    const ul = el("ul", { className: "ft-list" });
+    const ul = el("ul", { className: "ft-list ft-list-virtual" });
     for (const place of ordered) {
       const statusBadges = [];
       if (place.id === highlightedPlaceId) {
@@ -218,12 +223,14 @@ export async function renderLibraryScreen(container, ctx, initialState = {}) {
             {
               type: "button",
               className: "ft-btn ft-btn-sm",
-              onClick: async () => {
+              onClick: async (e) => {
+                const restoreBtn = setButtonBusy(e.currentTarget, "Đang duyệt…");
                 try {
                   await apiPatch(`/api/places/${place.id}`, { status: "verified" });
                   ctx.toastOk(`Đã duyệt tin cậy "${place.name}"`);
                   refreshResultsInPlace();
                 } catch (err) {
+                  restoreBtn();
                   ctx.toastError(err.message);
                 }
               },
@@ -344,52 +351,56 @@ export async function renderLibraryScreen(container, ctx, initialState = {}) {
     }
   }
 
-  const catChips = el(
-    "div",
-    { className: "ft-filter-bar", role: "radiogroup", "aria-label": "Lọc theo loại hình" },
-    catOptions.map(([val, lbl]) => {
-      const active = filters.category === val;
-      const btn = el(
-        "button",
-        {
-          type: "button",
-          role: "radio",
-          "aria-checked": active ? "true" : "false",
-          className: `ft-chip ${active ? "is-active" : ""}`,
-          onClick: () => {
-            syncChipStates(val, filters.status);
-            refreshResultsInPlace({ category: val });
+  const catChips = wireRadioGroupKeys(
+    el(
+      "div",
+      { className: "ft-filter-bar", role: "radiogroup", "aria-label": "Lọc theo loại hình" },
+      catOptions.map(([val, lbl]) => {
+        const active = filters.category === val;
+        const btn = el(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            "aria-checked": active ? "true" : "false",
+            className: `ft-chip ${active ? "is-active" : ""}`,
+            onClick: () => {
+              syncChipStates(val, filters.status);
+              refreshResultsInPlace({ category: val });
+            },
           },
-        },
-        el("span", { text: lbl })
-      );
-      catButtons.set(val, btn);
-      return btn;
-    })
+          el("span", { text: lbl })
+        );
+        catButtons.set(val, btn);
+        return btn;
+      })
+    )
   );
 
-  const statusChips = el(
-    "div",
-    { className: "ft-filter-bar", role: "radiogroup", "aria-label": "Lọc theo trạng thái kiểm chứng" },
-    statusOptions.map(([val, lbl]) => {
-      const active = filters.status === val;
-      const btn = el(
-        "button",
-        {
-          type: "button",
-          role: "radio",
-          "aria-checked": active ? "true" : "false",
-          className: `ft-chip ${active ? "is-active" : ""}`,
-          onClick: () => {
-            syncChipStates(filters.category, val);
-            refreshResultsInPlace({ status: val });
+  const statusChips = wireRadioGroupKeys(
+    el(
+      "div",
+      { className: "ft-filter-bar", role: "radiogroup", "aria-label": "Lọc theo trạng thái kiểm chứng" },
+      statusOptions.map(([val, lbl]) => {
+        const active = filters.status === val;
+        const btn = el(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            "aria-checked": active ? "true" : "false",
+            className: `ft-chip ${active ? "is-active" : ""}`,
+            onClick: () => {
+              syncChipStates(filters.category, val);
+              refreshResultsInPlace({ status: val });
+            },
           },
-        },
-        el("span", { text: lbl })
-      );
-      statusButtons.set(val, btn);
-      return btn;
-    })
+          el("span", { text: lbl })
+        );
+        statusButtons.set(val, btn);
+        return btn;
+      })
+    )
   );
 
   const searchForm = el(
@@ -460,32 +471,34 @@ function buildQuickAddPanel(provinces, defaultProvince, ctx, onCreated, openPlac
   );
 
   const catBtnMap = new Map();
-  const catPicker = el(
-    "div",
-    { className: "grid grid-cols-2 gap-1.5", role: "radiogroup", "aria-label": "Chọn loại hình địa điểm" },
-    QUICK_CATEGORIES.map(([val, lbl]) => {
-      const active = val === selectedCategory;
-      const btn = el(
-        "button",
-        {
-          type: "button",
-          role: "radio",
-          "aria-checked": active ? "true" : "false",
-          className: `ft-seg-btn border border-[var(--color-border-subtle)] ${active ? "is-active" : ""}`,
-          onClick: () => {
-            selectedCategory = val;
-            for (const [k, b] of catBtnMap.entries()) {
-              const isSel = k === val;
-              b.classList.toggle("is-active", isSel);
-              b.setAttribute("aria-checked", isSel ? "true" : "false");
-            }
+  const catPicker = wireRadioGroupKeys(
+    el(
+      "div",
+      { className: "grid grid-cols-2 gap-1.5", role: "radiogroup", "aria-label": "Chọn loại hình địa điểm" },
+      QUICK_CATEGORIES.map(([val, lbl]) => {
+        const active = val === selectedCategory;
+        const btn = el(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            "aria-checked": active ? "true" : "false",
+            className: `ft-seg-btn border border-[var(--color-border-subtle)] ${active ? "is-active" : ""}`,
+            onClick: () => {
+              selectedCategory = val;
+              for (const [k, b] of catBtnMap.entries()) {
+                const isSel = k === val;
+                b.classList.toggle("is-active", isSel);
+                b.setAttribute("aria-checked", isSel ? "true" : "false");
+              }
+            },
           },
-        },
-        el("span", { text: lbl })
-      );
-      catBtnMap.set(val, btn);
-      return btn;
-    })
+          el("span", { text: lbl })
+        );
+        catBtnMap.set(val, btn);
+        return btn;
+      })
+    )
   );
 
   const areaInput = el("input", {
@@ -613,9 +626,10 @@ function buildQuickAddPanel(provinces, defaultProvince, ctx, onCreated, openPlac
           feedbackBox.className = "ft-alert ft-alert-error";
           feedbackBox.textContent = "Vui lòng nhập Tên địa điểm và chọn Tỉnh / Thành";
           feedbackBox.classList.remove("hidden");
+          (!nameInput.value.trim() ? nameInput : provSelect).focus();
           return;
         }
-        saveBtn.disabled = true;
+        const restoreBtn = setButtonBusy(saveBtn, "Đang lưu…");
         try {
           const costRaw = costInput.value.trim();
           const res = await apiPost("/api/places", {
@@ -665,7 +679,7 @@ function buildQuickAddPanel(provinces, defaultProvince, ctx, onCreated, openPlac
           }
           feedbackBox.classList.remove("hidden");
         } finally {
-          saveBtn.disabled = false;
+          restoreBtn();
         }
       },
     },
@@ -715,11 +729,11 @@ function openEditPlaceSheet(place, provinces, ctx, onSaved, triggerEl = null) {
       ["hidden", "Đã ẩn (không đưa vào AI)"],
     ].map(([val, lbl]) => el("option", { value: val, selected: place.status === val, text: lbl }))
   );
-  const addrInput = el("input", { type: "text", name: "address", autocomplete: "off", className: "ft-input", value: place.address || "", maxLength: 500 });
-  const costInput = el("input", { type: "number", name: "cost_per_person", inputmode: "numeric", autocomplete: "off", min: "0", step: "1000", className: "ft-input tabular-nums", value: place.cost_per_person ?? "" });
-  const hoursInput = el("input", { type: "text", name: "opening_hours", autocomplete: "off", className: "ft-input", value: place.opening_hours || "", maxLength: 200 });
-  const refInput = el("input", { type: "url", name: "reference_url", autocomplete: "off", className: "ft-input", value: place.reference_url || "", maxLength: 1000 });
-  const notesInput = el("textarea", { name: "notes", autocomplete: "off", className: "ft-textarea", value: place.notes || "", maxLength: 2000 });
+  const addrInput = el("input", { type: "text", name: "address", autocomplete: "off", className: "ft-input", value: place.address || "", maxLength: 500, placeholder: "Số nhà, đường, phường…" });
+  const costInput = el("input", { type: "number", name: "cost_per_person", inputmode: "numeric", autocomplete: "off", min: "0", step: "1000", className: "ft-input tabular-nums", value: place.cost_per_person ?? "", placeholder: "VNĐ / người…" });
+  const hoursInput = el("input", { type: "text", name: "opening_hours", autocomplete: "off", className: "ft-input", value: place.opening_hours || "", maxLength: 200, placeholder: "07:00 - 21:00…" });
+  const refInput = el("input", { type: "url", name: "reference_url", autocomplete: "off", className: "ft-input", value: place.reference_url || "", maxLength: 1000, placeholder: "https://…" });
+  const notesInput = el("textarea", { name: "notes", autocomplete: "off", className: "ft-textarea", value: place.notes || "", maxLength: 2000, placeholder: "Món nên gọi, chỗ đậu xe, lưu ý đường đi…" });
 
   const errorBox = el("div", { className: "ft-alert ft-alert-error hidden", role: "alert" });
   const saveBtn = el(
@@ -735,7 +749,7 @@ function openEditPlaceSheet(place, provinces, ctx, onSaved, triggerEl = null) {
       onSubmit: async (e) => {
         e.preventDefault();
         errorBox.classList.add("hidden");
-        saveBtn.disabled = true;
+        const restoreBtn = setButtonBusy(saveBtn, "Đang lưu…");
         try {
           const cRaw = costInput.value.trim();
           await apiPatch(`/api/places/${place.id}`, {
@@ -756,8 +770,9 @@ function openEditPlaceSheet(place, provinces, ctx, onSaved, triggerEl = null) {
         } catch (err) {
           errorBox.textContent = err.message || "Không thể cập nhật địa điểm";
           errorBox.classList.remove("hidden");
+          nameInput.focus();
         } finally {
-          saveBtn.disabled = false;
+          restoreBtn();
         }
       },
     },
@@ -815,7 +830,7 @@ function openDeletePlaceConfirmSheet(place, ctx, onDeleted) {
       type: "button",
       className: "ft-btn ft-btn-danger w-full",
       onClick: async () => {
-        delBtn.disabled = true;
+        const restoreBtn = setButtonBusy(delBtn, "Đang xóa…");
         try {
           await apiDelete(`/api/places/${place.id}`);
           ctx.closeSheet();
@@ -824,7 +839,7 @@ function openDeletePlaceConfirmSheet(place, ctx, onDeleted) {
         } catch (err) {
           errBox.textContent = err.message || "Không thể xóa địa điểm";
           errBox.classList.remove("hidden");
-          delBtn.disabled = false;
+          restoreBtn();
         }
       },
     },

@@ -59,6 +59,12 @@ html {
   overflow-x: clip;
 }
 
+@media (pointer: fine) {
+  html {
+    overscroll-behavior: none;
+  }
+}
+
 ::selection {
   background-color: var(--color-accent-soft);
   color: var(--color-accent-hover);
@@ -130,6 +136,8 @@ p {
   align-items: stretch;
   justify-content: space-around;
   min-height: 56px;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background-color: var(--color-surface);
   border-top: 1px solid var(--color-border-subtle);
@@ -151,6 +159,7 @@ p {
   font-size: 0.75rem;
   font-weight: 400;
   line-height: 1.25;
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
@@ -171,7 +180,8 @@ p {
   width: 100%;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 16px 16px 88px;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+    calc(88px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
 
 .ft-two-col {
@@ -222,7 +232,8 @@ p {
   }
 
   .ft-main {
-    padding: 24px 28px 48px;
+    padding: max(24px, env(safe-area-inset-top, 0px)) max(28px, env(safe-area-inset-right, 0px))
+      max(48px, env(safe-area-inset-bottom, 0px)) 28px;
   }
 
   .ft-two-col {
@@ -265,6 +276,7 @@ p {
   font-size: 0.9375rem;
   font-weight: 400;
   text-align: left;
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
@@ -290,6 +302,24 @@ p {
 .ft-h3 {
   min-width: 0;
   overflow-wrap: break-word;
+  scroll-margin-top: 20px;
+}
+
+#panel-timeline-main,
+#panel-food-list,
+#panel-backup-list {
+  scroll-margin-top: 16px;
+}
+
+.ft-link-title {
+  color: var(--color-ink-primary);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ft-link-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .ft-page-title {
@@ -361,6 +391,11 @@ p {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.ft-list-virtual > .ft-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }
 
 .ft-row {
@@ -787,7 +822,7 @@ p {
 
 /* Bottom Sheet Dialog (<dialog>) */
 .ft-dialog {
-  padding: 0;
+  padding: 0 0 env(safe-area-inset-bottom, 0px) 0;
   border: 1px solid var(--color-border-strong);
   background-color: var(--color-surface);
   color: var(--color-ink-primary);
@@ -849,11 +884,11 @@ p {
 }
 
 .ft-undo-bar {
-  bottom: 68px;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
 .ft-toast-bar {
-  top: 16px;
+  top: max(16px, env(safe-area-inset-top, 0px));
   z-index: 45;
 }
 

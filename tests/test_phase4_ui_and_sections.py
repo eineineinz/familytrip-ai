@@ -11,7 +11,7 @@ from familytrip import create_app
 from familytrip.ai_providers import WebSearchHit
 from familytrip.db import build_engine
 from familytrip.migrations import MIGRATIONS, apply_migrations, get_user_version
-from familytrip.seed_admin import ensure_admin_user
+from familytrip.seed_admin import ensure_admin_user, prune_other_users
 from familytrip.trips_schemas import (
     GeneratedExtraPlaceItem,
     GeneratedItineraryPayload,
@@ -61,6 +61,8 @@ def test_frontend_static_assets_no_cdn_and_zero_innerhtml(phase4_env):
     assert home_res.status_code == 200
     html = home_res.get_data(as_text=True)
     assert 'lang="vi"' in html
+    assert 'rel="preload"' in html
+    assert "/static/fonts/google-sans-vietnamese-1.woff2" in html
     assert "/static/css/app.css" in html
     assert "/static/fonts/fonts.css" in html
     assert "/static/manifest.webmanifest" in html
@@ -553,3 +555,65 @@ def test_chronological_insert_time_slot_reorder_and_undo_restore(phase4_env):
     restored = undo_res.get_json()["item"]
     assert restored["source"] == "web_search"
     assert restored["sort_order"] == 5
+
+
+def test_seed_admin_reset_and_prune_other_users_preserves_trips(phase4_env):
+    """Verify resetting admin password and pruning all other users keeps existing trips intact."""
+    app = phase4_env["app"]
+    engine = phase4_env["engine"]
+    client = app.test_client()
+
+    reg = client.post(
+        "/api/auth/register",
+        json={"username": "other_member", "password": "MemberUnitPass2027!"},
+        headers=ORIGIN,
+    )
+    assert reg.status_code == 201
+
+    trip_res = client.post(
+        "/api/trips/generate",
+        json={
+            "destination": "Đà Lạt",
+            "start_date": "2027-04-10",
+            "days": 2,
+            "adults": 2,
+        },
+        headers=ORIGIN,
+    )
+    assert trip_res.status_code == 201
+    created_trip_id = trip_res.get_json()["trip_id"]
+    client.post("/api/auth/logout", json={}, headers=ORIGIN)
+
+    admin_user, _ = ensure_admin_user(
+        engine,
+        username="admin",
+        display_name="admin",
+        password="NewAdminUnitPass2027!",
+        reset_password=True,
+    )
+    assert admin_user.id is not None
+    pruned = prune_other_users(engine, keep_user_id=admin_user.id)
+    assert pruned == 1
+
+    # Deleted user can no longer log in
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"username": "other_member", "password": "MemberUnitPass2027!"},
+            headers=ORIGIN,
+        ).status_code
+        == 401
+    )
+
+    # Only admin logs in with the new password, and the family trip is still preserved
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "NewAdminUnitPass2027!"},
+            headers=ORIGIN,
+        ).status_code
+        == 200
+    )
+    users_list = client.get("/api/admin/users").get_json()["users"]
+    assert [u["username"] for u in users_list] == ["admin"]
+    assert client.get(f"/api/trips/{created_trip_id}").status_code == 200

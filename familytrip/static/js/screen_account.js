@@ -1,7 +1,7 @@
 // Screens: Account (Tài khoản) & Admin (Quản trị tài khoản + Sao lưu cơ sở dữ liệu)
 
 import { apiDelete, apiGet, apiPatch, apiPost } from "./api.js";
-import { clearNode, el, icon } from "./dom.js";
+import { clearNode, el, icon, setButtonBusy } from "./dom.js";
 
 export function renderAccountScreen(container, ctx) {
   clearNode(container);
@@ -10,24 +10,27 @@ export function renderAccountScreen(container, ctx) {
   const currPw = el("input", {
     type: "password",
     id: "acc-curr-pw",
+    name: "current_password",
     className: "ft-input",
     required: true,
     autocomplete: "current-password",
+    placeholder: "Nhập mật khẩu hiện tại…",
   });
   const newPw = el("input", {
     type: "password",
     id: "acc-new-pw",
+    name: "new_password",
     className: "ft-input",
     required: true,
     minLength: 8,
     autocomplete: "new-password",
-    placeholder: "Tối thiểu 8 ký tự",
+    placeholder: "Tối thiểu 8 ký tự…",
   });
-  const feedback = el("div", { className: "ft-alert hidden", role: "status" });
+  const feedback = el("div", { className: "ft-alert hidden", role: "status", "aria-live": "polite" });
   const saveBtn = el(
     "button",
     { type: "submit", className: "ft-btn ft-btn-primary" },
-    icon("check", 15),
+    icon("check", 16),
     el("span", { text: "Cập nhật mật khẩu" })
   );
 
@@ -38,7 +41,7 @@ export function renderAccountScreen(container, ctx) {
       onSubmit: async (e) => {
         e.preventDefault();
         feedback.classList.add("hidden");
-        saveBtn.disabled = true;
+        const restoreBtn = setButtonBusy(saveBtn, "Đang cập nhật…");
         try {
           const res = await apiPost("/api/auth/change-password", {
             current_password: currPw.value,
@@ -53,8 +56,9 @@ export function renderAccountScreen(container, ctx) {
           feedback.className = "ft-alert ft-alert-error";
           feedback.textContent = err.message || "Không thể đổi mật khẩu.";
           feedback.classList.remove("hidden");
+          currPw.focus();
         } finally {
-          saveBtn.disabled = false;
+          restoreBtn();
         }
       },
     },
@@ -77,6 +81,10 @@ export function renderAccountScreen(container, ctx) {
           null,
           el("div", {
             className: "font-medium",
+            translate:
+              user.display_name && user.display_name.toLowerCase() !== user.username.toLowerCase()
+                ? null
+                : "no",
             text:
               user.display_name && user.display_name.toLowerCase() !== user.username.toLowerCase()
                 ? user.display_name
@@ -115,11 +123,10 @@ export function renderAccountScreen(container, ctx) {
               })
             ),
             el(
-              "button",
+              "a",
               {
-                type: "button",
+                href: "#admin",
                 className: "ft-btn ft-btn-subtle",
-                onClick: () => ctx.navigate("admin"),
               },
               icon("shield", 16),
               el("span", { text: "Mở trang Quản trị" })
@@ -195,7 +202,7 @@ export async function renderAdminScreen(container, ctx) {
   const pwInput = el("input", { type: "password", id: "adm-pw", name: "new_password", autocomplete: "new-password", className: "ft-input", required: true, minLength: 8, placeholder: "Ít nhất 8 ký tự…" });
   const roleSelect = el(
     "select",
-    { id: "adm-role", className: "ft-select" },
+    { id: "adm-role", name: "role", className: "ft-select" },
     el("option", { value: "member", text: "Thành viên" }),
     el("option", { value: "admin", text: "Quản trị viên" })
   );
@@ -203,7 +210,7 @@ export async function renderAdminScreen(container, ctx) {
   const createBtn = el(
     "button",
     { type: "submit", className: "ft-btn ft-btn-primary w-full" },
-    icon("plus", 15),
+    icon("plus", 16),
     el("span", { text: "Tạo tài khoản mới" })
   );
 
@@ -218,7 +225,7 @@ export async function renderAdminScreen(container, ctx) {
         onSubmit: async (e) => {
           e.preventDefault();
           createErr.classList.add("hidden");
-          createBtn.disabled = true;
+          const restoreBtn = setButtonBusy(createBtn, "Đang tạo tài khoản…");
           try {
             await apiPost("/api/admin/users", {
               username: unameInput.value.trim(),
@@ -229,8 +236,9 @@ export async function renderAdminScreen(container, ctx) {
           } catch (err) {
             createErr.textContent = err.message || "Không thể tạo tài khoản.";
             createErr.classList.remove("hidden");
+            unameInput.focus();
           } finally {
-            createBtn.disabled = false;
+            restoreBtn();
           }
         },
       },
@@ -256,7 +264,7 @@ export async function renderAdminScreen(container, ctx) {
             "div",
             { className: "flex items-center gap-1.5 flex-wrap" },
             el("span", { className: "font-medium", text: u.display_name }),
-            el("span", { className: "ft-badge", text: `@${u.username}` }),
+            el("span", { className: "ft-badge", translate: "no", text: `@${u.username}` }),
             el("span", {
               className: u.role === "admin" ? "ft-badge ft-badge-ok" : "ft-badge",
               text: u.role === "admin" ? "Quản trị" : "Thành viên",
@@ -272,9 +280,10 @@ export async function renderAdminScreen(container, ctx) {
             {
               type: "button",
               className: "ft-btn ft-btn-sm",
-              onClick: () => openResetUserSheet(u, isSelf, ctx, () => renderAdminScreen(container, ctx)),
+              onClick: (e) =>
+                openResetUserSheet(u, isSelf, ctx, () => renderAdminScreen(container, ctx), e.currentTarget),
             },
-            icon("edit", 13),
+            icon("edit", 16),
             el("span", { text: "Sửa / Đặt lại mật khẩu" })
           ),
           !isSelf
@@ -283,9 +292,9 @@ export async function renderAdminScreen(container, ctx) {
                 {
                   type: "button",
                   className: "ft-btn ft-btn-sm ft-btn-danger",
-                  onClick: () => openDeleteUserSheet(u, ctx, () => renderAdminScreen(container, ctx)),
+                  onClick: (e) => openDeleteUserSheet(u, ctx, () => renderAdminScreen(container, ctx), e.currentTarget),
                 },
-                icon("trash", 13),
+                icon("trash", 16),
                 el("span", { text: "Xóa" })
               )
             : null
@@ -321,32 +330,43 @@ export async function renderAdminScreen(container, ctx) {
   );
 }
 
-function openResetUserSheet(targetUser, isSelf, ctx, onSaved) {
-  const dnameInput = el("input", { type: "text", className: "ft-input", value: targetUser.display_name, maxLength: 120 });
+function openResetUserSheet(targetUser, isSelf, ctx, onSaved, triggerEl = null) {
+  const dnameInput = el("input", {
+    type: "text",
+    name: "display_name",
+    autocomplete: "off",
+    className: "ft-input",
+    value: targetUser.display_name,
+    maxLength: 120,
+    placeholder: "Tên hiển thị…",
+  });
   const roleSelect = el(
     "select",
-    { className: "ft-select", disabled: isSelf },
+    { name: "role", className: "ft-select", disabled: isSelf },
     el("option", { value: "member", selected: targetUser.role === "member", text: "Thành viên" }),
     el("option", { value: "admin", selected: targetUser.role === "admin", text: "Quản trị viên" })
   );
   const activeCheck = el("input", {
     type: "checkbox",
     id: "eu-active",
+    name: "is_active",
     className: "ft-check",
     checked: targetUser.is_active,
     disabled: isSelf,
   });
   const newPwInput = el("input", {
     type: "password",
+    name: "new_password",
+    autocomplete: "new-password",
     className: "ft-input",
     minLength: 8,
-    placeholder: "Để trống nếu không đổi mật khẩu",
+    placeholder: "Để trống nếu không đổi mật khẩu…",
   });
   const errBox = el("div", { className: "ft-alert ft-alert-error hidden", role: "alert" });
   const saveBtn = el(
     "button",
     { type: "submit", className: "ft-btn ft-btn-primary w-full" },
-    icon("check", 15),
+    icon("check", 16),
     el("span", { text: "Lưu thay đổi tài khoản" })
   );
 
@@ -359,7 +379,7 @@ function openResetUserSheet(targetUser, isSelf, ctx, onSaved) {
         onSubmit: async (e) => {
           e.preventDefault();
           errBox.classList.add("hidden");
-          saveBtn.disabled = true;
+          const restoreBtn = setButtonBusy(saveBtn, "Đang lưu…");
           try {
             const payload = { display_name: dnameInput.value.trim() };
             if (!isSelf) {
@@ -376,7 +396,7 @@ function openResetUserSheet(targetUser, isSelf, ctx, onSaved) {
             errBox.textContent = err.message || "Không thể cập nhật tài khoản.";
             errBox.classList.remove("hidden");
           } finally {
-            saveBtn.disabled = false;
+            restoreBtn();
           }
         },
       },
@@ -387,11 +407,12 @@ function openResetUserSheet(targetUser, isSelf, ctx, onSaved) {
       el("div", null, el("label", { className: "ft-label", for: "eu-pw", text: "Đặt lại mật khẩu mới" }), Object.assign(newPwInput, { id: "eu-pw" })),
       saveBtn,
       el("button", { type: "button", className: "ft-btn w-full", onClick: () => ctx.closeSheet() }, el("span", { text: "Đóng" }))
-    )
+    ),
+    triggerEl
   );
 }
 
-function openDeleteUserSheet(targetUser, ctx, onDeleted) {
+function openDeleteUserSheet(targetUser, ctx, onDeleted, triggerEl = null) {
   const errBox = el("div", { className: "ft-alert ft-alert-error hidden", role: "alert" });
   const delBtn = el(
     "button",
@@ -399,7 +420,7 @@ function openDeleteUserSheet(targetUser, ctx, onDeleted) {
       type: "button",
       className: "ft-btn ft-btn-danger w-full",
       onClick: async () => {
-        delBtn.disabled = true;
+        const restoreBtn = setButtonBusy(delBtn, "Đang xóa…");
         try {
           await apiDelete(`/api/admin/users/${targetUser.id}`);
           ctx.closeSheet();
@@ -407,11 +428,11 @@ function openDeleteUserSheet(targetUser, ctx, onDeleted) {
         } catch (err) {
           errBox.textContent = err.message || "Không thể xóa tài khoản.";
           errBox.classList.remove("hidden");
-          delBtn.disabled = false;
+          restoreBtn();
         }
       },
     },
-    icon("trash", 15),
+    icon("trash", 16),
     el("span", { text: `Xác nhận xóa @${targetUser.username}` })
   );
 
@@ -427,6 +448,7 @@ function openDeleteUserSheet(targetUser, ctx, onDeleted) {
       }),
       delBtn,
       el("button", { type: "button", className: "ft-btn w-full", onClick: () => ctx.closeSheet() }, el("span", { text: "Hủy" }))
-    )
+    ),
+    triggerEl
   );
 }

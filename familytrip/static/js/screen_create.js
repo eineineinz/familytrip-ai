@@ -1,7 +1,7 @@
 // Screen: 3-Step Create Trip Form (Tạo mới) - Accessible Stepper, Progressive Disclosure, Draft Reset & Zero n/m Dash
 
 import { ApiError, apiGet, apiPost } from "./api.js";
-import { PACE_LABELS, TRANSPORT_LABELS, clearNode, el, icon } from "./dom.js";
+import { PACE_LABELS, TRANSPORT_LABELS, clearNode, el, icon, setButtonBusy } from "./dom.js";
 
 const INTEREST_CHIPS = [
   "Cà phê view đẹp",
@@ -57,6 +57,10 @@ function defaultDraftState() {
 
 let cachedDraft = null;
 
+export function hasUnsavedCreateDraft() {
+  return Boolean(cachedDraft && isDraftDirty(cachedDraft));
+}
+
 function isDraftDirty(d) {
   return Boolean(
     d.step > 1 ||
@@ -104,7 +108,7 @@ export async function renderCreateTripScreen(container, ctx) {
     lastGroupData = null;
   }
 
-  function renderCurrentStep(errorMsg = null, existingTripId = null) {
+  function renderCurrentStep(errorMsg = null, existingTripId = null, focusId = null) {
     clearNode(container);
     const d = cachedDraft;
     if (d.step > d.maxStepReached) {
@@ -153,11 +157,10 @@ export async function renderCreateTripScreen(container, ctx) {
           el("p", { className: "m-0", text: errorMsg }),
           existingTripId
             ? el(
-                "button",
+                "a",
                 {
-                  type: "button",
+                  href: `#trip/${existingTripId}`,
                   className: "ft-btn ft-btn-sm",
-                  onClick: () => ctx.openTrip(existingTripId),
                 },
                 icon("calendar", 16),
                 el("span", { text: "Mở chuyến đi đang tạo" })
@@ -176,7 +179,7 @@ export async function renderCreateTripScreen(container, ctx) {
           d.maxStepReached = Math.max(d.maxStepReached, 2);
           renderCurrentStep();
         },
-        (msg) => renderCurrentStep(msg)
+        (msg, fieldId) => renderCurrentStep(msg, null, fieldId)
       );
     } else if (d.step === 2) {
       stepPanel = buildStep2(
@@ -192,7 +195,7 @@ export async function renderCreateTripScreen(container, ctx) {
           renderCurrentStep();
         },
         () => renderCurrentStep(),
-        (msg) => renderCurrentStep(msg)
+        (msg, fieldId) => renderCurrentStep(msg, null, fieldId)
       );
     } else {
       stepPanel = buildStep3(
@@ -242,6 +245,15 @@ export async function renderCreateTripScreen(container, ctx) {
         stepPanel
       )
     );
+
+    if (focusId) {
+      requestAnimationFrame(() => {
+        const target = document.getElementById(focusId);
+        if (target instanceof HTMLElement) {
+          target.focus();
+        }
+      });
+    }
   }
 
   renderCurrentStep();
@@ -258,7 +270,7 @@ function buildStep1(d, provinces, onNext, onError) {
     placeholder: "Ví dụ: Đà Lạt, Hội An, Phú Quốc…",
     autocomplete: "off",
   });
-  const suggestionBox = el("div", { className: "ft-filter-bar mt-2" });
+  const suggestionBox = el("div", { className: "ft-filter-bar mt-2", role: "status", "aria-live": "polite" });
 
   const provSelect = el(
     "select",
@@ -472,19 +484,20 @@ function buildStep1(d, provinces, onNext, onError) {
         d.start_date = dateInput.value;
         d.days = Number(daysInput.value);
         if (!d.province && !d.destinationQuery.trim()) {
-          onError("Vui lòng chọn Tỉnh / Thành phố hoặc gõ điểm đến ở Bước 1.");
+          onError("Vui lòng chọn Tỉnh / Thành phố hoặc gõ điểm đến ở Bước 1.", "s1-dest");
           return;
         }
         if (!d.start_date) {
-          onError("Vui lòng chọn ngày khởi hành.");
+          onError("Vui lòng chọn ngày khởi hành.", "s1-date");
           return;
         }
         if (!Number.isInteger(d.days) || d.days < 1 || d.days > 10) {
-          onError("Số ngày đi phải từ 1 đến 10 ngày.");
+          onError("Số ngày đi phải từ 1 đến 10 ngày.", "s1-days");
           return;
         }
         if (d.days === 1 && d.arrival_time >= d.departure_time) {
-          onError("Với chuyến đi 1 ngày, giờ đến phải sớm hơn giờ về.");
+          d.showMoreStep1 = true;
+          onError("Với chuyến đi 1 ngày, giờ đến phải sớm hơn giờ về.", "s1-arr");
           return;
         }
         onNext();
@@ -569,7 +582,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     max: "30",
     className: "ft-input tabular-nums",
     value: d.adults,
-    placeholder: "Mặc định: 2",
+    placeholder: "Mặc định: 2…",
     onInput: (e) => {
       const raw = e.target.value.trim();
       d.adults = raw === "" ? "" : Number(raw);
@@ -585,7 +598,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     max: "20",
     className: "ft-input tabular-nums",
     value: d.children,
-    placeholder: "Mặc định: 0",
+    placeholder: "Mặc định: 0…",
     onInput: (e) => {
       const raw = e.target.value.trim();
       d.children = raw === "" ? "" : Math.max(0, Math.min(20, Number(raw) || 0));
@@ -602,7 +615,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
     max: "20",
     className: "ft-input tabular-nums",
     value: d.elderly,
-    placeholder: "Mặc định: 0",
+    placeholder: "Mặc định: 0…",
     onInput: (e) => {
       const raw = e.target.value.trim();
       d.elderly = raw === "" ? "" : Math.max(0, Math.min(20, Number(raw) || 0));
@@ -663,7 +676,7 @@ function buildStep2(d, lastGroupData, onBack, onNext, onRefresh, onError) {
         const rawAdults = adultsInput.value.trim();
         d.adults = rawAdults === "" ? "" : Number(rawAdults);
         if (d.adults !== "" && (!Number.isInteger(d.adults) || d.adults < 1 || d.adults > 30)) {
-          onError("Số người lớn nếu nhập phải từ 1 đến 30 (hoặc để trống).");
+          onError("Số người lớn nếu nhập phải từ 1 đến 30 (hoặc để trống).", "s2-adults");
           return;
         }
         onNext();
@@ -884,11 +897,11 @@ function buildStep3(d, onBack, onSubmit) {
       className: "ft-panel p-4 space-y-4",
       onSubmit: async (e) => {
         e.preventDefault();
-        submitBtn.disabled = true;
+        const restoreBtn = setButtonBusy(submitBtn, "Đang khởi tạo…");
         try {
           await onSubmit();
         } finally {
-          submitBtn.disabled = false;
+          restoreBtn();
         }
       },
     },

@@ -8,6 +8,8 @@ export function clearNode(node) {
   }
 }
 
+const SAFE_HASH_HREF_RE = /^#[A-Za-z0-9/_?&=%+.-]*$/;
+
 export function safeHttpUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
   const trimmed = rawUrl.trim();
@@ -21,6 +23,16 @@ export function safeHttpUrl(rawUrl) {
     return null;
   }
   return null;
+}
+
+export function safeHref(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (SAFE_HASH_HREF_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return safeHttpUrl(trimmed);
 }
 
 export function el(tag, props = null, ...children) {
@@ -41,7 +53,7 @@ export function el(tag, props = null, ...children) {
       } else if (key.startsWith("on") && typeof val === "function") {
         node.addEventListener(key.slice(2).toLowerCase(), val);
       } else if (key === "href") {
-        const safe = safeHttpUrl(String(val));
+        const safe = safeHref(String(val));
         if (safe) {
           node.setAttribute("href", safe);
         }
@@ -211,6 +223,14 @@ export function icon(name, size = 16) {
   return svg;
 }
 
+const VND_FORMATTER = new Intl.NumberFormat("vi-VN");
+const VI_DATE_FORMATTER = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 export function formatVnd(amount) {
   if (amount === null || amount === undefined || amount === "") {
     return null;
@@ -218,14 +238,79 @@ export function formatVnd(amount) {
   const num = Number(amount);
   if (!Number.isFinite(num)) return null;
   if (num === 0) return "0\u00A0đ";
-  return `${Math.round(num).toLocaleString("vi-VN")}\u00A0đ`;
+  return `${VND_FORMATTER.format(Math.round(num))}\u00A0đ`;
 }
 
 export function formatDateVi(isoDate) {
   if (!isoDate || typeof isoDate !== "string") return "";
-  const parts = isoDate.split("-");
-  if (parts.length !== 3) return isoDate;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  const parts = isoDate.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isInteger(n))) return isoDate;
+  return VI_DATE_FORMATTER.format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])));
+}
+
+export function setButtonBusy(btnEl, busyText) {
+  if (!btnEl) return () => {};
+  const labelSpan = btnEl.querySelector("span") || btnEl;
+  const origText = labelSpan.textContent;
+  btnEl.disabled = true;
+  btnEl.setAttribute("aria-busy", "true");
+  if (busyText) {
+    labelSpan.textContent = busyText;
+  }
+  return () => {
+    btnEl.disabled = false;
+    btnEl.removeAttribute("aria-busy");
+    labelSpan.textContent = origText;
+  };
+}
+
+export function wireRadioGroupKeys(groupEl) {
+  if (!groupEl) return groupEl;
+  const syncRovingTabIndex = () => {
+    const radios = Array.from(groupEl.querySelectorAll("[role='radio']"));
+    let hasChecked = false;
+    for (const r of radios) {
+      const checked = r.getAttribute("aria-checked") === "true";
+      if (checked) hasChecked = true;
+      r.tabIndex = checked ? 0 : -1;
+    }
+    if (!hasChecked && radios.length > 0) {
+      radios[0].tabIndex = 0;
+    }
+  };
+  syncRovingTabIndex();
+
+  groupEl.addEventListener("click", () => {
+    requestAnimationFrame(syncRovingTabIndex);
+  });
+
+  groupEl.addEventListener("keydown", (e) => {
+    if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(e.key)) {
+      return;
+    }
+    const radios = Array.from(groupEl.querySelectorAll("[role='radio']:not(:disabled)"));
+    if (radios.length === 0) return;
+    e.preventDefault();
+    const curIdx = Math.max(
+      0,
+      radios.findIndex((r) => r === document.activeElement || r.getAttribute("aria-checked") === "true")
+    );
+    let nextIdx = curIdx;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      nextIdx = (curIdx + 1) % radios.length;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      nextIdx = (curIdx - 1 + radios.length) % radios.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = radios.length - 1;
+    }
+    const target = radios[nextIdx];
+    target.click();
+    syncRovingTabIndex();
+    target.focus();
+  });
+  return groupEl;
 }
 
 export function addDaysIso(isoDate, offsetDays) {

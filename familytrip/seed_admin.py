@@ -8,13 +8,13 @@ import os
 import re
 import sys
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, delete, update
 from sqlmodel import select
 
 from familytrip.config import load_runtime_dotenv, load_settings
 from familytrip.db import build_engine, get_session
 from familytrip.migrations import apply_migrations
-from familytrip.models import User
+from familytrip.models import Trip, User
 from familytrip.security import PasswordPolicyError, hash_password
 from familytrip.text_utils import now_vn_iso
 
@@ -64,6 +64,7 @@ def ensure_admin_user(
                 changed = True
             if reset_password:
                 existing.password_hash = pw_hash
+                existing.display_name = clean_display
                 changed = True
             if changed:
                 session.add(existing)
@@ -85,14 +86,35 @@ def ensure_admin_user(
         return admin, True
 
 
+def prune_other_users(engine: Engine, *, keep_user_id: int) -> int:
+    """Delete all user accounts except keep_user_id while preserving trips and places."""
+    with get_session(engine) as session:
+        other_ids = [
+            uid
+            for uid in session.exec(select(User.id).where(User.id != keep_user_id)).all()
+            if uid is not None
+        ]
+        if not other_ids:
+            return 0
+        session.exec(update(Trip).where(Trip.created_by.in_(other_ids)).values(created_by=None))
+        session.exec(delete(User).where(User.id.in_(other_ids)))
+        session.commit()
+        return len(other_ids)
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point: python -m familytrip.seed_admin."""
     load_runtime_dotenv()
     parser = argparse.ArgumentParser(description="Seed or reset the FamilyTrip AI admin account.")
     parser.add_argument("--username", default=os.getenv("ADMIN_USERNAME", "admin"))
-    parser.add_argument("--display-name", default=os.getenv("ADMIN_DISPLAY_NAME", "Quản trị viên"))
+    parser.add_argument("--display-name", default=os.getenv("ADMIN_DISPLAY_NAME", "admin"))
     parser.add_argument("--password", default=None, help="Optional password (prefer ADMIN_INITIAL_PASSWORD in .env).")
     parser.add_argument("--reset-password", action="store_true", help="Reset password if admin already exists.")
+    parser.add_argument(
+        "--prune-others",
+        action="store_true",
+        help="Delete all other user accounts while keeping trips and places intact.",
+    )
     args = parser.parse_args(argv)
 
     settings = load_settings()
@@ -103,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     if (not password or password.startswith("replace-with-")) and sys.stdin.isatty():
         password = getpass.getpass("Nhập mật khẩu cho tài khoản quản trị (>= 8 ký tự): ")
 
+    pruned_count = 0
     try:
         user, created = ensure_admin_user(
             engine,
@@ -111,6 +134,8 @@ def main(argv: list[str] | None = None) -> int:
             password=password,
             reset_password=args.reset_password,
         )
+        if args.prune_others and user.id is not None:
+            pruned_count = prune_other_users(engine, keep_user_id=user.id)
     except (ValueError, PasswordPolicyError) as exc:
         print(f"LỖI: {exc}", file=sys.stderr)
         return 1
@@ -123,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Đã đặt lại mật khẩu cho tài khoản quản trị '{user.username}' (id={user.id}).")
     else:
         print(f"Tài khoản quản trị '{user.username}' (id={user.id}) đã tồn tại - giữ nguyên dữ liệu.")
+    if args.prune_others:
+        print(f"Đã xóa {pruned_count} tài khoản khác (giữ nguyên toàn bộ chuyến đi và kho địa điểm).")
     return 0
 
 

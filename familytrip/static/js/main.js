@@ -1,9 +1,9 @@
 // Main FamilyTrip AI Frontend Entry Point - Auth, Hash Routing, Navigation Shell, Dialog Focus & 8s Undo
 
 import { apiGet, apiPost, onUnauthorized } from "./api.js";
-import { clearNode, el, icon } from "./dom.js";
+import { clearNode, el, icon, setButtonBusy } from "./dom.js";
 import { renderAccountScreen, renderAdminScreen } from "./screen_account.js";
-import { renderCreateTripScreen } from "./screen_create.js";
+import { hasUnsavedCreateDraft, renderCreateTripScreen } from "./screen_create.js";
 import { renderLibraryScreen } from "./screen_library.js";
 import { renderTripDetail, renderTripsHome } from "./screen_trips.js";
 
@@ -24,8 +24,16 @@ const appState = {
   provinces: [],
   route: "trips",
   activeTripId: null,
-  tripView: { activeDay: 1, mobileSection: "timeline" },
+  tripView: { activeDay: 1, mobileSection: "timeline", foodFilter: "all" },
+  libraryFilters: { search: "", province: "", category: "", status: "" },
 };
+
+window.addEventListener("beforeunload", (e) => {
+  if (appState.user && appState.route === "create" && hasUnsavedCreateDraft()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 
 let suppressHashHandler = false;
 let undoTimerId = null;
@@ -36,9 +44,11 @@ let sheetReturnFocusEl = null;
 // --- URL HASH ROUTING (Back button, F5 reload & shareable in-session URLs) ---
 
 function parseHashRoute() {
+  const emptyLib = { search: "", province: "", category: "", status: "" };
+  const emptyTripView = { activeDay: 1, mobileSection: "timeline", foodFilter: "all" };
   const raw = (window.location.hash || "").replace(/^#/, "").trim();
   if (!raw) {
-    return { route: "trips", tripId: null, activeDay: 1, mobileSection: "timeline" };
+    return { route: "trips", tripId: null, tripView: emptyTripView, libraryFilters: emptyLib };
   }
   const [pathPart, queryPart = ""] = raw.split("?");
   const params = new URLSearchParams(queryPart);
@@ -49,25 +59,58 @@ function parseHashRoute() {
       const dayNum = Math.max(1, Number(params.get("day")) || 1);
       const sec = params.get("sec");
       const validSec = sec === "food_list" || sec === "backup" ? sec : "timeline";
-      return { route: "trip-detail", tripId: idNum, activeDay: dayNum, mobileSection: validSec };
+      const food = params.get("food");
+      const validFood = food === "food" || food === "cafe" || food === "unchecked" ? food : "all";
+      return {
+        route: "trip-detail",
+        tripId: idNum,
+        tripView: { activeDay: dayNum, mobileSection: validSec, foodFilter: validFood },
+        libraryFilters: emptyLib,
+      };
     }
   }
 
-  if (VALID_ROUTES.has(pathPart) && pathPart !== "trip-detail") {
-    return { route: pathPart, tripId: null, activeDay: 1, mobileSection: "timeline" };
+  if (pathPart === "library") {
+    return {
+      route: "library",
+      tripId: null,
+      tripView: emptyTripView,
+      libraryFilters: {
+        search: params.get("q") || "",
+        province: params.get("prov") || "",
+        category: params.get("cat") || "",
+        status: params.get("status") || "",
+      },
+    };
   }
-  return { route: "trips", tripId: null, activeDay: 1, mobileSection: "timeline" };
+
+  if (VALID_ROUTES.has(pathPart) && pathPart !== "trip-detail") {
+    return { route: pathPart, tripId: null, tripView: emptyTripView, libraryFilters: emptyLib };
+  }
+  return { route: "trips", tripId: null, tripView: emptyTripView, libraryFilters: emptyLib };
 }
 
-function buildHashString(route, tripId = null, tripView = null) {
+function buildHashString(route, tripId = null, tripView = null, libraryFilters = null) {
   if (route === "trip-detail" && tripId) {
     const qs = new URLSearchParams();
     if (tripView && tripView.activeDay > 1) qs.set("day", String(tripView.activeDay));
     if (tripView && tripView.mobileSection && tripView.mobileSection !== "timeline") {
       qs.set("sec", tripView.mobileSection);
     }
+    if (tripView && tripView.foodFilter && tripView.foodFilter !== "all") {
+      qs.set("food", tripView.foodFilter);
+    }
     const suffix = qs.toString();
     return `#trip/${tripId}${suffix ? `?${suffix}` : ""}`;
+  }
+  if (route === "library" && libraryFilters) {
+    const qs = new URLSearchParams();
+    if (libraryFilters.search) qs.set("q", libraryFilters.search);
+    if (libraryFilters.province) qs.set("prov", libraryFilters.province);
+    if (libraryFilters.category) qs.set("cat", libraryFilters.category);
+    if (libraryFilters.status) qs.set("status", libraryFilters.status);
+    const suffix = qs.toString();
+    return `#library${suffix ? `?${suffix}` : ""}`;
   }
   return `#${route || "trips"}`;
 }
@@ -95,11 +138,13 @@ window.addEventListener("hashchange", () => {
   } else {
     appState.route = parsed.route;
     appState.activeTripId = parsed.tripId;
-    appState.tripView = { activeDay: parsed.activeDay, mobileSection: parsed.mobileSection };
+    appState.tripView = parsed.tripView;
+    appState.libraryFilters = parsed.libraryFilters;
   }
   closeSheet();
   renderNavigation();
   renderActiveRoute();
+  window.scrollTo({ top: 0, behavior: "instant" });
 });
 
 // --- SEPARATE 8-SECOND PAUSABLE UNDO BAR & TOAST BAR ---
@@ -182,6 +227,9 @@ function hideToastBar() {
 function showToast(message, kind = "error") {
   if (!toastBar) return;
   hideToastBar();
+  const isError = kind === "error";
+  toastBar.setAttribute("role", isError ? "alert" : "status");
+  toastBar.setAttribute("aria-live", isError ? "assertive" : "polite");
   toastBar.className = `ft-toast-bar ${kind === "ok" ? "ft-toast-ok" : "ft-toast-error"}`;
   toastBar.appendChild(el("span", { text: message || "Đã cập nhật" }));
   toastBar.appendChild(
@@ -233,12 +281,17 @@ function openSheet(titleText, contentNode, returnFocusTo = null) {
   }
 
   requestAnimationFrame(() => {
-    const firstField = contentNode.querySelector("input:not([type='hidden']):not(:disabled), select:not(:disabled), textarea:not(:disabled)");
-    if (firstField instanceof HTMLElement) {
-      firstField.focus();
-    } else {
-      headingEl.focus();
+    const isDesktopPointer = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+    if (isDesktopPointer) {
+      const firstField = contentNode.querySelector(
+        "input:not([type='hidden']):not(:disabled), select:not(:disabled), textarea:not(:disabled)"
+      );
+      if (firstField instanceof HTMLElement) {
+        firstField.focus();
+        return;
+      }
     }
+    headingEl.focus();
   });
 }
 
@@ -276,7 +329,8 @@ const ctx = {
     const targetRoute = route === "admin" && (!appState.user || appState.user.role !== "admin") ? "trips" : route;
     appState.route = targetRoute;
     appState.activeTripId = null;
-    appState.tripView = { activeDay: 1, mobileSection: "timeline" };
+    appState.tripView = { activeDay: 1, mobileSection: "timeline", foodFilter: "all" };
+    appState.libraryFilters = { search: "", province: "", category: "", status: "" };
     pushOrReplaceHash(buildHashString(targetRoute), replaceHash);
     renderNavigation();
     renderActiveRoute();
@@ -288,6 +342,7 @@ const ctx = {
     appState.tripView = {
       activeDay: viewPatch.activeDay || 1,
       mobileSection: viewPatch.mobileSection || "timeline",
+      foodFilter: viewPatch.foodFilter || "all",
     };
     pushOrReplaceHash(buildHashString("trip-detail", tripId, appState.tripView));
     renderNavigation();
@@ -298,6 +353,11 @@ const ctx = {
     if (appState.route !== "trip-detail" || !appState.activeTripId) return;
     appState.tripView = { ...appState.tripView, ...viewPatch };
     pushOrReplaceHash(buildHashString("trip-detail", appState.activeTripId, appState.tripView), true);
+  },
+  syncLibraryFilters(filterPatch = {}) {
+    if (appState.route !== "library") return;
+    appState.libraryFilters = { ...appState.libraryFilters, ...filterPatch };
+    pushOrReplaceHash(buildHashString("library", null, null, appState.libraryFilters), true);
   },
   onLoggedOut() {
     appState.user = null;
@@ -349,24 +409,23 @@ function renderNavigation() {
       ? "account"
       : appState.route;
 
-  // Desktop Sidebar (>= 900px)
+  // Desktop Sidebar (>= 900px) - uses real <a href="#..."> links for Cmd/Ctrl+Click & middle-click
   const navGroup = el(
     "div",
     { className: "space-y-1" },
     el(
       "div",
       { className: "px-3 pb-4 mb-3 border-b border-[var(--color-border-subtle)]" },
-      el("div", { className: "font-medium text-base tracking-tight", text: "FamilyTrip AI" }),
+      el("div", { className: "font-medium text-base tracking-tight", translate: "no", text: "FamilyTrip AI" }),
       el("div", { className: "ft-muted", text: "Sổ tay lịch trình" })
     ),
     sidebarItemsForUser(appState.user).map(([key, ic, label]) =>
       el(
-        "button",
+        "a",
         {
-          type: "button",
+          href: `#${key}`,
           className: "ft-side-btn",
           "aria-current": currentDesktopKey === key ? "page" : null,
-          onClick: () => ctx.navigate(key),
         },
         icon(ic, 16),
         el("span", { text: label })
@@ -382,24 +441,24 @@ function renderNavigation() {
     { className: "pt-3 border-t border-[var(--color-border-subtle)] px-3 text-xs text-[var(--color-ink-muted)]" },
     el("div", {
       className: "text-[var(--color-ink-primary)]",
+      translate: hasSeparateDisplay ? null : "no",
       text: hasSeparateDisplay ? appState.user.display_name : `@${appState.user.username}`,
     }),
-    hasSeparateDisplay ? el("div", { text: `@${appState.user.username}` }) : null
+    hasSeparateDisplay ? el("div", { translate: "no", text: `@${appState.user.username}` }) : null
   );
 
   sidebarEl.appendChild(navGroup);
   sidebarEl.appendChild(userFooter);
 
-  // Mobile Fixed 4-Tab Bottom Navigation (< 900px)
+  // Mobile Fixed 4-Tab Bottom Navigation (< 900px) - real <a href="#..."> links
   for (const [key, ic, label] of MOBILE_NAV_ITEMS) {
     bottomNavEl.appendChild(
       el(
-        "button",
+        "a",
         {
-          type: "button",
+          href: `#${key}`,
           className: "ft-bottom-btn",
           "aria-current": currentMobileKey === key ? "page" : null,
-          onClick: () => ctx.navigate(key),
         },
         icon(ic, 18),
         el("span", { text: label })
@@ -413,7 +472,7 @@ function renderActiveRoute() {
   if (appState.route === "trip-detail" && appState.activeTripId) {
     renderTripDetail(mainEl, appState.activeTripId, ctx, appState.tripView);
   } else if (appState.route === "library") {
-    renderLibraryScreen(mainEl, ctx);
+    renderLibraryScreen(mainEl, ctx, appState.libraryFilters);
   } else if (appState.route === "create") {
     renderCreateTripScreen(mainEl, ctx);
   } else if (appState.route === "account") {
@@ -583,7 +642,10 @@ function showLoginScreen(initialMode = "login") {
       onSubmit: async (e) => {
         e.preventDefault();
         errBox.classList.add("hidden");
-        submitBtn.disabled = true;
+        const restoreBtn = setButtonBusy(
+          submitBtn,
+          mode === "register" ? "Đang tạo tài khoản…" : "Đang đăng nhập…"
+        );
         const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
         try {
           const res = await apiPost(
@@ -600,8 +662,9 @@ function showLoginScreen(initialMode = "login") {
           errBox.textContent =
             err.message || (mode === "register" ? "Đăng ký không thành công" : "Đăng nhập không thành công");
           errBox.classList.remove("hidden");
+          (userInput.value.trim() ? pwInput : userInput).focus();
         } finally {
-          submitBtn.disabled = false;
+          restoreBtn();
         }
       },
     },
@@ -646,7 +709,7 @@ function showLoginScreen(initialMode = "login") {
     el(
       "div",
       null,
-      el("h1", { className: "ft-page-title", text: "FamilyTrip AI" }),
+      el("h1", { className: "ft-page-title", translate: "no", text: "FamilyTrip AI" }),
       el("p", {
         className: "ft-muted m-0 mt-1",
         text: "Sổ tay lịch trình và kho địa điểm du lịch gia đình",
@@ -672,8 +735,12 @@ function enterAuthenticatedShell() {
   } else {
     appState.route = parsed.route;
     appState.activeTripId = parsed.tripId;
-    appState.tripView = { activeDay: parsed.activeDay, mobileSection: parsed.mobileSection };
-    pushOrReplaceHash(buildHashString(appState.route, appState.activeTripId, appState.tripView), true);
+    appState.tripView = parsed.tripView;
+    appState.libraryFilters = parsed.libraryFilters;
+    pushOrReplaceHash(
+      buildHashString(appState.route, appState.activeTripId, appState.tripView, appState.libraryFilters),
+      true
+    );
   }
 
   renderNavigation();
